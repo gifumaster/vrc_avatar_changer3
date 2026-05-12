@@ -92,6 +92,10 @@ export async function saveAvatarTags(avatarId: string, tags: string[]): Promise<
   return invoke<AvatarCachePayload>("save_avatar_tags", { avatarId, tags });
 }
 
+export async function removeCachedAvatar(avatarId: string): Promise<AvatarCachePayload> {
+  return invoke<AvatarCachePayload>("remove_cached_avatar", { avatarId });
+}
+
 export async function refreshAvatarList(_filter?: AvatarFilter): Promise<AvatarCachePayload> {
   return invoke<AvatarCachePayload>("refresh_avatar_list");
 }

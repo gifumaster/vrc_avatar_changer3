@@ -65,6 +65,7 @@ pub fn run() {
             commands::submit_two_factor,
             commands::load_cached_avatar_list,
             commands::save_avatar_tags,
+            commands::remove_cached_avatar,
             commands::verify_session,
             commands::refresh_avatar_list,
             commands::refresh_latest_avatar_page,

@@ -96,6 +96,7 @@
           @close="selectedAvatarId = null"
           @notify="showToast($event.message, $event.tone)"
           @refresh-avatar="applyAvatarPayload"
+          @remove-avatar="handleRemoveAvatar"
           @save-tags="handleSaveTags"
           @switch-avatar="handleDialogSwitchAvatar"
           @toggle-favorite="toggleFavoriteAvatar"
@@ -157,6 +158,7 @@ import {
   loadSwitchSettings,
   refreshLatestAvatarPage,
   refreshAvatarList,
+  removeCachedAvatar,
   saveAvatarTags,
   saveSwitchSettings,
   setAvatarEyeHeight,
@@ -652,6 +654,19 @@ function toggleFavoriteAvatar(avatarId: string) {
   }
 
   favoriteAvatarIds.value = [...favoriteAvatarIds.value, avatarId];
+}
+
+async function handleRemoveAvatar(avatarId: string) {
+  try {
+    applyAvatarPayload(await removeCachedAvatar(avatarId));
+    favoriteAvatarIds.value = favoriteAvatarIds.value.filter((id) => id !== avatarId);
+    visibleAvatarIds.value = visibleAvatarIds.value.filter((id) => id !== avatarId);
+    pendingThumbnailAvatarIds.value = pendingThumbnailAvatarIds.value.filter((id) => id !== avatarId);
+    selectedAvatarId.value = null;
+    showToast("アバターをこのリストから削除しました。", "success");
+  } catch (error) {
+    showToast(error instanceof Error ? error.message : "リストからの削除に失敗しました。", "error", 4800);
+  }
 }
 
 function handleToggleMultiTag(tag: string) {

@@ -51,6 +51,11 @@ pub fn save_avatar_tags(avatar_id: String, tags: Vec<String>) -> Result<AvatarCa
 }
 
 #[tauri::command]
+pub fn remove_cached_avatar(avatar_id: String) -> Result<AvatarCachePayload, String> {
+    AvatarCache::new()?.remove_avatar(&avatar_id)
+}
+
+#[tauri::command]
 pub async fn login_vrchat(request: LoginRequest) -> Result<LoginResult, String> {
     let result = VrchatClient::new()
         .login(&request.username, &request.password)

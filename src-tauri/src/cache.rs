@@ -198,6 +198,14 @@ impl AvatarCache {
         Ok(payload)
     }
 
+    pub fn remove_avatar(&self, avatar_id: &str) -> Result<AvatarCachePayload, String> {
+        let mut payload = self.load()?;
+        payload.avatars.retain(|avatar| avatar.id != avatar_id);
+
+        self.write_payload(&payload)?;
+        Ok(payload)
+    }
+
     pub fn clear_avatar_list(&self) -> Result<AvatarCachePayload, String> {
         let payload = AvatarCachePayload {
             owner_username: None,

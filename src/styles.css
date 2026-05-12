@@ -459,6 +459,15 @@ input {
   color: #204662;
 }
 
+.danger-button {
+  background: #ffe7e2;
+  color: #9f2419;
+}
+
+.danger-button:hover:not(:disabled) {
+  background: #ffd8d0;
+}
+
 .ghost-button-compact {
   padding: 8px 12px;
 }

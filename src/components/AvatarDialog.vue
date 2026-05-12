@@ -94,6 +94,14 @@
               <button class="ghost-button" type="button" :disabled="busy" @click="handleRefreshAvatar">
                 {{ busy ? "更新中..." : "サムネイル更新" }}
               </button>
+              <button
+                class="ghost-button danger-button"
+                type="button"
+                :disabled="uploadBusy || busy"
+                @click="handleRemoveAvatar"
+              >
+                リストから削除
+              </button>
             </div>
             <button class="primary-button" type="button" @click="emit('switch-avatar', props.avatar.id)">
               Switch
@@ -137,6 +145,7 @@ const emit = defineEmits<{
   "switch-avatar": [avatarId: string];
   "save-tags": [payload: { avatarId: string; tags: string[] }];
   "refresh-avatar": [payload: AvatarCachePayload];
+  "remove-avatar": [avatarId: string];
   "toggle-favorite": [avatarId: string];
   notify: [payload: { message: string; tone: "success" | "error" | "info" }];
 }>();
@@ -204,6 +213,14 @@ async function handleRefreshAvatar() {
   } finally {
     busy.value = false;
   }
+}
+
+function handleRemoveAvatar() {
+  if (!props.avatar || uploadBusy.value || busy.value) {
+    return;
+  }
+
+  emit("remove-avatar", props.avatar.id);
 }
 
 function openImagePicker() {
