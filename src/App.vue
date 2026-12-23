@@ -370,6 +370,8 @@ async function loadAvatars() {
   } catch (error) {
     if (isUnauthorizedError(error)) {
       await signOutExpiredSession();
+    } else {
+      showToast(String(error), "error", 6500);
     }
   }
 }
@@ -592,6 +594,8 @@ async function handleQuickRefresh() {
   } catch (error) {
     if (isUnauthorizedError(error)) {
       await signOutExpiredSession();
+    } else {
+      showToast(String(error), "error", 6500);
     }
   } finally {
     isFetching.value = false;

@@ -1,4 +1,9 @@
-use std::{collections::HashSet, fs, path::PathBuf};
+use std::{
+    collections::{HashMap, HashSet},
+    fs,
+    path::PathBuf,
+    sync::Mutex,
+};
 
 use reqwest::{
     header::{CONTENT_TYPE, COOKIE, USER_AGENT},
@@ -10,6 +15,8 @@ use crate::{
     models::{AvatarCachePayload, AvatarSummary},
     vrchat::app_user_agent,
 };
+
+static CACHE_LOCK: Mutex<()> = Mutex::new(());
 
 const APP_DIR_NAME: &str = "AvatarChanger";
 const CACHE_DIR_NAME: &str = "cache";
@@ -42,6 +49,11 @@ impl AvatarCache {
     }
 
     pub fn load(&self) -> Result<AvatarCachePayload, String> {
+        let _guard = CACHE_LOCK.lock().map_err(|e| e.to_string())?;
+        self.load_locked()
+    }
+
+    fn load_locked(&self) -> Result<AvatarCachePayload, String> {
         if !self.cache_file.exists() {
             return Ok(AvatarCachePayload {
                 owner_username: None,
@@ -51,7 +63,18 @@ impl AvatarCache {
         }
 
         let json = fs::read_to_string(&self.cache_file).map_err(|error| error.to_string())?;
-        serde_json::from_str::<AvatarCachePayload>(&json).map_err(|error| error.to_string())
+        let mut payload: AvatarCachePayload = serde_json::from_str(&json).map_err(|e| e.to_string())?;
+        let before = payload.avatars.len();
+        payload.avatars = unique_avatars(payload.avatars);
+        if payload.avatars.len() != before {
+            self.write_payload(&payload)?;
+            eprintln!("Avatar cache repaired: {before} -> {}", payload.avatars.len());
+        }
+        Ok(payload)
+    }
+
+    pub fn start_fetch_log(&self) -> Option<fs::File> {
+        fs::File::create(self.base_dir.join("last-fetch.log")).ok()
     }
 
     pub fn thumbnail_dir_path(&self) -> PathBuf {
@@ -64,7 +87,8 @@ impl AvatarCache {
         avatars: Vec<AvatarSummary>,
         last_synced_at: String,
     ) -> Result<AvatarCachePayload, String> {
-        let existing_payload = self.load()?;
+        let _guard = CACHE_LOCK.lock().map_err(|e| e.to_string())?;
+        let existing_payload = self.load_locked()?;
         let payload = AvatarCachePayload {
             owner_username: Some(owner_username.to_string()),
             avatars: merge_cached_fields(avatars, Some(&existing_payload.avatars)),
@@ -83,7 +107,8 @@ impl AvatarCache {
         avatars: Vec<AvatarSummary>,
         last_synced_at: String,
     ) -> Result<AvatarCachePayload, String> {
-        let existing_payload = self.load()?;
+        let _guard = CACHE_LOCK.lock().map_err(|e| e.to_string())?;
+        let existing_payload = self.load_locked()?;
         let refreshed = merge_cached_fields(avatars, Some(&existing_payload.avatars));
         let refreshed_ids: HashSet<String> = refreshed.iter().map(|avatar| avatar.id.clone()).collect();
         let mut merged = refreshed;
@@ -139,7 +164,8 @@ impl AvatarCache {
         force: bool,
         mut on_progress: impl FnMut(usize, usize),
     ) -> Result<AvatarCachePayload, String> {
-        let mut payload = self.load()?;
+        let payload = self.load()?;
+        let mut downloads = HashMap::new();
         let requested_ids: HashSet<&str> = avatar_ids.iter().map(String::as_str).collect();
         let total = payload
             .avatars
@@ -154,7 +180,7 @@ impl AvatarCache {
         let mut processed = 0usize;
         on_progress(0, total);
 
-        for avatar in &mut payload.avatars {
+        for avatar in &payload.avatars {
             if !requested_ids.contains(avatar.id.as_str()) || (!force && avatar.thumbnail_path.is_some()) {
                 continue;
             }
@@ -164,8 +190,7 @@ impl AvatarCache {
                     .download_thumbnail(client, auth_token, &avatar.id, &url)
                     .await
                 {
-                    avatar.thumbnail_path = Some(path);
-                    avatar.thumbnail_version = Some(version);
+                    downloads.insert(avatar.id.clone(), (url, path, version));
                 }
             }
 
@@ -176,8 +201,21 @@ impl AvatarCache {
             }
         }
 
-        self.write_payload(&payload)?;
-        Ok(payload)
+        // A full fetch or tag edit may have finished while downloads were in flight.
+        let _guard = CACHE_LOCK.lock().map_err(|e| e.to_string())?;
+        let mut latest = self.load_locked()?;
+        if latest.owner_username == payload.owner_username && !downloads.is_empty() {
+            for avatar in &mut latest.avatars {
+                if let Some((url, path, version)) = downloads.remove(&avatar.id) {
+                    if avatar.thumbnail_url.as_ref() == Some(&url) && avatar.thumbnail_version <= Some(version) {
+                        avatar.thumbnail_path = Some(path);
+                        avatar.thumbnail_version = Some(version);
+                    }
+                }
+            }
+            self.write_payload(&latest)?;
+        }
+        Ok(latest)
     }
 
     pub fn update_avatar_tags(
@@ -185,7 +223,8 @@ impl AvatarCache {
         avatar_id: &str,
         tags: Vec<String>,
     ) -> Result<AvatarCachePayload, String> {
-        let mut payload = self.load()?;
+        let _guard = CACHE_LOCK.lock().map_err(|e| e.to_string())?;
+        let mut payload = self.load_locked()?;
         let avatar = payload
             .avatars
             .iter_mut()
@@ -199,7 +238,8 @@ impl AvatarCache {
     }
 
     pub fn remove_avatar(&self, avatar_id: &str) -> Result<AvatarCachePayload, String> {
-        let mut payload = self.load()?;
+        let _guard = CACHE_LOCK.lock().map_err(|e| e.to_string())?;
+        let mut payload = self.load_locked()?;
         payload.avatars.retain(|avatar| avatar.id != avatar_id);
 
         self.write_payload(&payload)?;
@@ -207,6 +247,7 @@ impl AvatarCache {
     }
 
     pub fn clear_avatar_list(&self) -> Result<AvatarCachePayload, String> {
+        let _guard = CACHE_LOCK.lock().map_err(|e| e.to_string())?;
         let payload = AvatarCachePayload {
             owner_username: None,
             avatars: Vec::new(),
@@ -218,7 +259,8 @@ impl AvatarCache {
     }
 
     pub fn upsert_avatar(&self, avatar: AvatarSummary) -> Result<AvatarCachePayload, String> {
-        let mut payload = self.load()?;
+        let _guard = CACHE_LOCK.lock().map_err(|e| e.to_string())?;
+        let mut payload = self.load_locked()?;
         let next_avatar = merge_cached_avatar(avatar, Some(&payload.avatars));
 
         if let Some(existing_avatar) = payload
@@ -238,7 +280,9 @@ impl AvatarCache {
     fn write_payload(&self, payload: &AvatarCachePayload) -> Result<(), String> {
         fs::create_dir_all(&self.base_dir).map_err(|error| error.to_string())?;
         let json = serde_json::to_string_pretty(payload).map_err(|error| error.to_string())?;
-        fs::write(&self.cache_file, json).map_err(|error| error.to_string())
+        let temporary = self.cache_file.with_extension("json.tmp");
+        fs::write(&temporary, json).map_err(|error| error.to_string())?;
+        fs::rename(temporary, &self.cache_file).map_err(|error| error.to_string())
     }
 
     async fn download_thumbnail(
@@ -276,11 +320,31 @@ impl AvatarCache {
     }
 }
 
+// Keep the first entry (the one edited by update_avatar_tags), including
+// intentionally cleared tags. Recover a missing thumbnail from the same URL.
+fn unique_avatars(avatars: Vec<AvatarSummary>) -> Vec<AvatarSummary> {
+    let mut positions = HashMap::<String, usize>::new();
+    let mut unique = Vec::<AvatarSummary>::with_capacity(avatars.len());
+    for avatar in avatars {
+        if let Some(&index) = positions.get(&avatar.id) {
+            let first = &mut unique[index];
+            if first.thumbnail_path.is_none() && first.thumbnail_url == avatar.thumbnail_url {
+                first.thumbnail_path = avatar.thumbnail_path;
+                first.thumbnail_version = avatar.thumbnail_version;
+            }
+        } else {
+            positions.insert(avatar.id.clone(), unique.len());
+            unique.push(avatar);
+        }
+    }
+    unique
+}
+
 fn merge_cached_fields(
     avatars: Vec<AvatarSummary>,
     existing: Option<&[AvatarSummary]>,
 ) -> Vec<AvatarSummary> {
-    avatars
+    unique_avatars(avatars)
         .into_iter()
         .map(|avatar| merge_cached_avatar(avatar, existing))
         .collect()
@@ -318,5 +382,64 @@ fn content_type_to_extension(content_type: &str) -> &'static str {
         "webp"
     } else {
         "jpg"
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn avatar(id: &str) -> AvatarSummary {
+        AvatarSummary {
+            id: id.into(),
+            name: "test".into(),
+            description: String::new(),
+            tags: vec![],
+            updated_at: None,
+            thumbnail_url: Some("test".into()),
+            thumbnail_path: None,
+            thumbnail_version: None,
+        }
+    }
+
+    #[test]
+    fn preserves_first_edits_and_recovers_missing_thumbnail() {
+        let mut stale = avatar("a");
+        stale.tags.push("removed".into());
+        stale.thumbnail_path = Some("cached.jpg".into());
+        stale.thumbnail_version = Some(10);
+        let items = unique_avatars(vec![avatar("a"), avatar("b"), stale]);
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[1].id, "b");
+        assert!(items[0].tags.is_empty());
+        assert_eq!(items[0].thumbnail_version, Some(10));
+        assert_eq!(items[0].thumbnail_path.as_deref(), Some("cached.jpg"));
+    }
+
+    #[test]
+    fn repairs_old_file_and_keeps_tags_on_refresh() {
+        let base_dir = std::env::temp_dir().join(format!("avatar-test-{}-{}", std::process::id(), chrono::Utc::now().timestamp_micros()));
+        fs::create_dir(&base_dir).unwrap();
+        let cache = AvatarCache {
+            cache_file: base_dir.join(AVATAR_CACHE_FILE),
+            thumbnail_dir: base_dir.join(THUMBNAIL_DIR_NAME),
+            base_dir,
+        };
+        let mut first = avatar("a");
+        first.tags.push("Winter".into());
+        let payload = AvatarCachePayload {
+            owner_username: Some("owner".into()),
+            avatars: vec![first, avatar("b"), avatar("a")],
+            last_synced_at: None,
+        };
+        cache.write_payload(&payload).unwrap();
+        assert_eq!(cache.load().unwrap().avatars.len(), 2);
+        let stored: AvatarCachePayload = serde_json::from_str(&fs::read_to_string(&cache.cache_file).unwrap()).unwrap();
+        assert_eq!(stored.avatars.len(), 2);
+        let refreshed = cache.store("owner", vec![avatar("a"), avatar("a")], "now".into()).unwrap();
+        assert_eq!(refreshed.avatars.len(), 1);
+        assert_eq!(refreshed.avatars[0].tags, ["Winter"]);
+        fs::remove_file(cache.cache_file).unwrap();
+        fs::remove_dir(cache.base_dir).unwrap();
     }
 }

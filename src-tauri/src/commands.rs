@@ -151,8 +151,16 @@ pub async fn refresh_avatar_list(app: tauri::AppHandle) -> Result<AvatarCachePay
             total: None,
         },
     );
+    let cache = AvatarCache::new()?;
+    let mut log = cache.start_fetch_log();
+    let record = |line: &str| {
+        use std::io::Write;
+        if let Some(file) = &mut log {
+            let _ = writeln!(file, "{line}");
+        }
+    };
     let avatars = client
-        .get_own_avatars(&session.auth_token, |fetched, total| {
+        .get_own_avatars(&session.auth_token, record, |fetched, total| {
             let _ = app.emit(
                 AVATAR_FETCH_PROGRESS_EVENT,
                 AvatarFetchProgress {
@@ -163,7 +171,6 @@ pub async fn refresh_avatar_list(app: tauri::AppHandle) -> Result<AvatarCachePay
             );
         })
         .await?;
-    let cache = AvatarCache::new()?;
 
     cache.store(&session.username, avatars, chrono::Utc::now().to_rfc3339())
 }

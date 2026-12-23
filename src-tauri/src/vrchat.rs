@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use base64::Engine;
 use reqwest::{
     header::HeaderMap,
@@ -76,6 +78,59 @@ struct ApiErrorBody {
 struct AvatarPage {
     avatars: Vec<AvatarSummary>,
     total: Option<usize>,
+}
+
+const PAGE_SIZE: usize = 100;
+const MAX_AVATARS: usize = 2000;
+
+#[derive(Default)]
+struct AvatarScan {
+    avatars: Vec<AvatarSummary>,
+    ids: HashSet<String>,
+    total: Option<usize>,
+}
+
+impl AvatarScan {
+    // A short page only completes a scan if all received IDs and totals agree.
+    fn append(&mut self, page: AvatarPage, sort: &str, log: &mut impl FnMut(&str)) -> Result<bool, &'static str> {
+        let offset = self.avatars.len();
+        let count = page.avatars.len();
+        let previous = self.ids.len();
+        for avatar in &page.avatars {
+            if avatar.id.trim().is_empty() {
+                return Err("empty avatar ID");
+            }
+            self.ids.insert(avatar.id.clone());
+        }
+        let duplicates = count - (self.ids.len() - previous);
+        log(&format!(
+            "Fetch all: sort={sort} offset={offset} received={count} duplicates={duplicates} total={:?}",
+            page.total
+        ));
+        if duplicates != 0 {
+            return Err("duplicate avatar IDs");
+        }
+        if let Some(total) = page.total {
+            if self.total.is_some_and(|old| old != total) {
+                return Err("total changed during fetch");
+            }
+            self.total = Some(total);
+        }
+        if count > PAGE_SIZE || offset + count > MAX_AVATARS {
+            return Err("avatar limit exceeded");
+        }
+        self.avatars.extend(page.avatars);
+        let received = self.avatars.len();
+        if let Some(total) = self.total {
+            if received > total || (count < PAGE_SIZE && received != total) {
+                return Err("avatar count mismatch");
+            }
+            if received == total {
+                return Ok(true);
+            }
+        }
+        Ok(count < PAGE_SIZE)
+    }
 }
 
 impl VrchatClient {
@@ -176,33 +231,40 @@ impl VrchatClient {
     pub async fn get_own_avatars<F>(
         &self,
         auth_token: &str,
+        mut log: impl FnMut(&str),
         mut on_progress: F,
     ) -> Result<Vec<AvatarSummary>, String>
     where
         F: FnMut(usize, Option<usize>),
     {
-        let mut avatars = Vec::new();
-        let mut total = None;
-
-        for offset in (0..2000).step_by(100) {
-            let page = self.get_own_avatars_page(auth_token, 100, offset).await?;
-            let chunk = page.avatars;
-            if total.is_none() {
-                total = page.total;
+        // Restart from offset zero on overlap. Mixing pages from different
+        // orders, or skipping duplicates, could silently drop other avatars.
+        for sort in ["_updated_at", "_created_at"] {
+            let mut scan = AvatarScan::default();
+            loop {
+                let offset = scan.avatars.len();
+                let page = self.get_own_avatars_page(auth_token, PAGE_SIZE, offset, sort).await?;
+                let complete = match scan.append(page, sort, &mut log) {
+                    Ok(done) => done,
+                    Err(reason) => {
+                        log(&format!("Fetch all aborted: {reason}"));
+                        break;
+                    }
+                };
+                on_progress(scan.avatars.len(), scan.total);
+                if complete {
+                    scan.avatars.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+                    log(&format!("Fetch all complete: {} unique IDs", scan.avatars.len()));
+                    return Ok(scan.avatars);
+                }
+                sleep(Duration::from_millis(AVATAR_PAGE_REQUEST_DELAY_MS)).await;
             }
-
-            let chunk_len = chunk.len();
-            avatars.extend(chunk);
-            on_progress(avatars.len(), total);
-
-            if chunk_len < 100 {
-                break;
+            if sort == "_updated_at" {
+                on_progress(0, None);
+                sleep(Duration::from_millis(AVATAR_PAGE_REQUEST_DELAY_MS)).await;
             }
-
-            sleep(Duration::from_millis(AVATAR_PAGE_REQUEST_DELAY_MS)).await;
         }
-
-        Ok(avatars)
+        Err("取得結果に重複・件数の不一致、または取得上限の超過がありました。一覧は更新していません。".into())
     }
 
     pub async fn get_recent_avatars(
@@ -210,7 +272,7 @@ impl VrchatClient {
         auth_token: &str,
         limit: usize,
     ) -> Result<Vec<AvatarSummary>, String> {
-        Ok(self.get_own_avatars_page(auth_token, limit, 0).await?.avatars)
+        Ok(self.get_own_avatars_page(auth_token, limit, 0, "_updated_at").await?.avatars)
     }
 
     pub async fn get_avatar(
@@ -390,11 +452,12 @@ impl VrchatClient {
         auth_token: &str,
         limit: usize,
         offset: usize,
+        sort: &str,
     ) -> Result<AvatarPage, String> {
         let response = self
             .client
             .get(format!(
-                "{API_BASE}/avatars?releaseStatus=all&organization=vrchat&sort=updated&order=descending&user=me&n={limit}&offset={offset}"
+                "{API_BASE}/avatars?releaseStatus=all&organization=vrchat&sort={sort}&order=descending&user=me&n={limit}&offset={offset}"
             ))
             .header(USER_AGENT, APP_USER_AGENT)
             .header(COOKIE, format!("auth={auth_token}"))
@@ -523,6 +586,53 @@ mod tests {
     use super::*;
     use reqwest::header::{HeaderValue, SET_COOKIE};
     use serde_json::json;
+
+    fn page(range: std::ops::Range<usize>, total: Option<usize>) -> AvatarPage {
+        let avatars = range.map(|id| AvatarSummary {
+            id: id.to_string(),
+            name: "same name".into(),
+            description: String::new(),
+            tags: vec![],
+            updated_at: None,
+            thumbnail_url: None,
+            thumbnail_path: None,
+            thumbnail_version: None,
+        }).collect();
+        AvatarPage { avatars, total }
+    }
+
+    #[test]
+    fn rejects_overlap_and_restarts_without_old_ids() {
+        let mut scan = AvatarScan::default();
+        assert_eq!(scan.append(page(0..100, None), "updated", &mut |_| {}), Ok(false));
+        assert!(scan.append(page(99..120, None), "updated", &mut |_| {}).is_err());
+        let mut retry = AvatarScan::default();
+        assert_eq!(retry.append(page(0..100, None), "created", &mut |_| {}), Ok(false));
+        assert_eq!(retry.append(page(100..120, None), "created", &mut |_| {}), Ok(true));
+        assert_eq!(retry.avatars.len(), 120);
+    }
+
+    #[test]
+    fn rejects_duplicate_in_one_page_and_inconsistent_totals() {
+        let mut duplicate = page(0..3, None);
+        duplicate.avatars[2].id = "0".into();
+        assert!(AvatarScan::default().append(duplicate, "test", &mut |_| {}).is_err());
+        assert!(AvatarScan::default().append(page(0..12, Some(13)), "test", &mut |_| {}).is_err());
+        let mut scan = AvatarScan::default();
+        assert_eq!(scan.append(page(0..100, Some(101)), "test", &mut |_| {}), Ok(false));
+        assert!(scan.append(page(100..102, Some(102)), "test", &mut |_| {}).is_err());
+    }
+
+    #[test]
+    fn checks_end_of_full_pages_and_cap() {
+        assert_eq!(AvatarScan::default().append(page(0..100, Some(100)), "test", &mut |_| {}), Ok(true));
+        let mut scan = AvatarScan::default();
+        for start in (0..MAX_AVATARS).step_by(PAGE_SIZE) {
+            assert_eq!(scan.append(page(start..start+PAGE_SIZE, None), "test", &mut |_| {}), Ok(false));
+        }
+        assert_eq!(scan.append(page(0..0, None), "test", &mut |_| {}), Ok(true));
+        assert!(scan.append(page(MAX_AVATARS..MAX_AVATARS+1, None), "test", &mut |_| {}).is_err());
+    }
 
     #[test]
     fn extract_auth_token_from_headers_returns_auth_cookie() {
