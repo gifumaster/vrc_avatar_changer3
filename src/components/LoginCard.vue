@@ -1,9 +1,6 @@
 <template>
-  <section class="card stack">
-    <div>
-      <p class="section-kicker">Authentication</p>
-      <h3>VRChat Login</h3>
-    </div>
+  <section class="account-settings">
+    <h3>VRChat account</h3>
 
     <template v-if="session.status !== 'authenticated'">
       <template v-if="session.status !== 'pending_2fa'">
@@ -27,18 +24,13 @@
         </label>
       </template>
 
-      <label>
+      <label v-if="session.status === 'pending_2fa'">
         <span class="label">2FA Code</span>
         <input
           v-model.trim="twoFactorCode"
           class="text-input"
           type="text"
-          :placeholder="
-            session.status === 'pending_2fa'
-              ? 'Enter your 2FA code'
-              : 'Required only when VRChat requests 2FA'
-          "
-          :disabled="session.status !== 'pending_2fa'"
+          placeholder="Enter your 2FA code"
         />
       </label>
 
@@ -63,10 +55,7 @@
 
     <template v-else>
       <div class="row">
-        <span>Saved account</span>
         <strong>{{ session.username }}</strong>
-      </div>
-      <div class="card-actions">
         <button class="ghost-button ghost-button-compact" type="button" :disabled="busy" @click="handleClear">
           {{ busy ? "Signing out..." : "Sign out" }}
         </button>

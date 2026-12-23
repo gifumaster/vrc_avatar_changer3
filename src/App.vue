@@ -1,6 +1,6 @@
 <template>
   <div class="app-shell">
-    <div v-if="thumbnailStatusText || toastMessage" class="floating-status-stack" aria-live="polite" aria-atomic="true">
+    <div v-if="fetchStatusText || thumbnailStatusText || toastMessage" class="floating-status-stack" aria-live="polite" aria-atomic="true">
       <div v-if="fetchStatusText" class="floating-status">
         <span class="fetch-spinner" aria-hidden="true"></span>
         <span>{{ fetchStatusText }}</span>
@@ -14,54 +14,13 @@
         <span>{{ toastMessage }}</span>
       </div>
     </div>
-    <main class="layout">
+    <main class="layout" :inert="fetchConfirmOpen || eyeHeightDialogOpen || !!selectedAvatar">
       <section class="panel-wide main-shell">
-        <section class="section-header">
-          <div class="section-title">
-            <p class="section-kicker">Avatar Changer</p>
-            <div class="title-row">
-              <h2>{{ visibleAvatarCount }} avatars</h2>
-              <button
-                class="ghost-button title-action-button"
-                type="button"
-                :disabled="!showAvatarBrowser || filteredAvatars.length === 0"
-                @click="handleRandomAvatar"
-              >
-                Random
-              </button>
-              <button class="ghost-button title-action-button" type="button" :disabled="!showAvatarBrowser" @click="eyeHeightDialogOpen = true">
-                Eye Height
-              </button>
-              <button
-                class="icon-button"
-                type="button"
-                :aria-label="sidebarOpen ? 'Close settings panel' : 'Open settings panel'"
-                @click="sidebarOpen = !sidebarOpen"
-              >
-                <svg viewBox="0 0 24 24" class="icon-svg" aria-hidden="true">
-                  <path
-                    d="M10.9 2.4h2.2l.5 2.1c.5.1.9.3 1.4.6l1.9-1.1 1.6 1.6-1.1 1.9c.3.4.5.9.6 1.4l2.1.5v2.2l-2.1.5c-.1.5-.3 1-.6 1.4l1.1 1.9-1.6 1.6-1.9-1.1c-.4.3-.9.5-1.4.6l-.5 2.1h-2.2l-.5-2.1c-.5-.1-1-.3-1.4-.6l-1.9 1.1-1.6-1.6 1.1-1.9c-.3-.4-.5-.9-.6-1.4l-2.1-.5V9.8l2.1-.5c.1-.5.3-1 .6-1.4L5.7 6l1.6-1.6 1.9 1.1c.4-.3.9-.5 1.4-.6zM12 8.4A3.6 3.6 0 1 0 12 15.6 3.6 3.6 0 0 0 12 8.4z"
-                  />
-                </svg>
-              </button>
-            </div>
-          </div>
-          <div class="row">
-            <button class="ghost-button" type="button" :disabled="!showAvatarBrowser || isFetching" @click="handleQuickRefresh">
-              {{
-                isFetching && fetchMode === "latest"
-                  ? `Fetching Latest ${uiSettings.latestFetchCount}...`
-                  : `Fetch Latest ${uiSettings.latestFetchCount}`
-              }}
-            </button>
-            <button class="ghost-button" type="button" :disabled="!showAvatarBrowser || isFetching" @click="handleRefresh">
-              {{ isFetching && fetchMode === "full" ? "Fetching All..." : "Fetch All Avatars" }}
-            </button>
-          </div>
-        </section>
-
         <SearchToolbar
-          v-if="showAvatarBrowser"
+          :authenticated="showAvatarBrowser"
+          v-model:favorites="favoritesOnly"
+          :count="showAvatarBrowser ? filteredAvatars.length : 0"
+          @settings="sidebarOpen = true"
           v-model:query="searchQuery"
           :saved-search-terms="savedSearchTerms"
           :active-search-terms="activeSearchTerms"
@@ -74,10 +33,27 @@
           @remove-search-term="handleRemoveSearchTerm"
           @toggle-multi-tag="handleToggleMultiTag"
           @set-multi-tag-mode="handleSetMultiTagMode"
-        />
-        <p v-if="!showAvatarBrowser" class="muted">Sign in to load and browse your VRChat avatars.</p>
+        >
+          <button :disabled="!showAvatarBrowser || !filteredAvatars.length" @click="handleRandomAvatar">
+            <UiIcon name="dice" /> Random
+          </button>
+          <button :disabled="!showAvatarBrowser" @click="eyeHeightDialogOpen = true">
+            <UiIcon name="eye" /> Eye Height
+          </button>
+          <button :disabled="!showAvatarBrowser || isFetching" @click="handleQuickRefresh">
+            <UiIcon name="refresh" /> Refresh latest {{ uiSettings.latestFetchCount }}
+          </button>
+          <button :disabled="!showAvatarBrowser || isFetching" @click="fetchConfirmOpen = true">Fetch all</button>
+        </SearchToolbar>
+        <div v-if="!showAvatarBrowser" class="empty-library">
+          <h2>Sign in to browse your VRChat avatars</h2>
+          <button class="primary-button" @click="sidebarOpen = true">Sign in</button>
+        </div>
+        <p v-else-if="!filteredAvatars.length" class="empty-library">
+          {{ isFetching ? "Loading avatars…" : avatars.length ? "No matching avatars" : "Use Fetch all to load your avatars." }}
+        </p>
         <AvatarGrid
-          v-if="showAvatarBrowser"
+          v-else
           :avatars="filteredAvatars"
           :show-tags="uiSettings.tagsEnabled"
           :show-switch-button="uiSettings.switchButtonsEnabled"
@@ -101,41 +77,40 @@
           @switch-avatar="handleDialogSwitchAvatar"
           @toggle-favorite="toggleFavoriteAvatar"
         />
+        <AppDialog v-if="fetchConfirmOpen" title="Fetch all avatars?" @close="fetchConfirmOpen = false">
+          <p class="fetch-confirm">VRChat からすべてのアバターを取得します。件数によっては時間がかかります。続けますか？</p>
+          <footer class="dialog-actions">
+            <button class="ghost-button" @click="fetchConfirmOpen = false">Cancel</button>
+            <button class="primary-button" :disabled="isFetching || !showAvatarBrowser" @click="handleRefresh">Fetch all</button>
+          </footer>
+        </AppDialog>
         <EyeHeightDialog :open="eyeHeightDialogOpen" @close="eyeHeightDialogOpen = false" @send="handleDialogSetEyeHeight" />
       </section>
 
-      <aside class="sidebar-panel" :class="{ 'sidebar-panel-open': sidebarOpen }">
+      <aside :inert="!sidebarOpen" class="sidebar-panel" :class="{ 'sidebar-panel-open': sidebarOpen }">
+        <header class="sidebar-header">
+          <h2>Settings</h2>
+          <button type="button" aria-label="Close settings" @click="sidebarOpen = false">×</button>
+        </header>
         <section class="sidebar">
-            <div class="sidebar-header">
-              <button class="ghost-button sidebar-close-button" type="button" @click="sidebarOpen = false">
-                <span class="sidebar-close-icon" aria-hidden="true">
-                  <svg viewBox="0 0 20 20" fill="none">
-                    <path
-                      d="M11.75 5.5 7.25 10l4.5 4.5"
-                      stroke="currentColor"
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                      stroke-width="1.8"
-                    />
-                  </svg>
-                </span>
-                <span>Close Panel</span>
-              </button>
-            </div>
           <LoginCard
             :session="sessionState"
             @signed-in="handleSignedIn"
             @pending-two-factor="markPendingTwoFactor"
             @cleared="refreshSession"
           />
-          <section class="card stack">
-            <div>
-              <p class="section-kicker">Favorites</p>
-              <h3>{{ favoriteAvatarCount }} / {{ MAX_FAVORITE_AVATAR_COUNT }}</h3>
-            </div>
-          </section>
-          <SettingsCard :switch-settings="switchSettings" :ui="uiSettings" :message="settingsMessage" @save="handleSaveSettings" />
+          <div v-if="showAvatarBrowser" class="row favorite-count">
+            <UiIcon name="star" /> Favorites
+            <span>{{ favoriteAvatarCount }} / {{ MAX_FAVORITE_AVATAR_COUNT }}</span>
+          </div>
+          <SettingsCard :switch-settings="switchSettings" :ui="uiSettings" @save="handleSaveSettings" />
         </section>
+        <footer class="settings-footer">
+          <p v-if="settingsMessage" role="alert" class="error-text">{{ settingsMessage }}</p>
+          <button class="primary-button" form="avatar-settings" :disabled="savingSettings">
+            {{ savingSettings ? "Saving…" : "Save settings" }}
+          </button>
+        </footer>
       </aside>
     </main>
   </div>
@@ -145,8 +120,11 @@
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 
+import { createAvatarSearch, uniqueAvatars } from "@/lib/avatarSearch";
+import UiIcon from "@/components/UiIcon.vue";
 import AvatarGrid from "@/components/AvatarGrid.vue";
 import AvatarDialog from "@/components/AvatarDialog.vue";
+import AppDialog from "@/components/AppDialog.vue";
 import EyeHeightDialog from "@/components/EyeHeightDialog.vue";
 import LoginCard from "@/components/LoginCard.vue";
 import SearchToolbar from "@/components/SearchToolbar.vue";
@@ -170,13 +148,16 @@ import { type MultiTagMode, splitTags } from "@/lib/tags";
 import type { AvatarSwitchState, CacheState, SessionState, UiSettings } from "@/types";
 
 const avatars = ref<AvatarSummary[]>([]);
+const favoritesOnly = ref(false);
 const searchQuery = ref("");
 const savedSearchTerms = ref<string[]>([]);
 const activeSearchTerms = ref<string[]>([]);
 const activeMultiTags = ref<string[]>([]);
 const multiTagMode = ref<MultiTagMode>("all");
 const sidebarOpen = ref(false);
+const savingSettings = ref(false);
 const selectedAvatarId = ref<string | null>(null);
+const fetchConfirmOpen = ref(false);
 const eyeHeightDialogOpen = ref(false);
 const SEARCH_TERMS_STORAGE_KEY = "avatar-changer.search-terms";
 const UI_SETTINGS_STORAGE_KEY = "avatar-changer.ui-settings";
@@ -285,19 +266,18 @@ async function signOutExpiredSession() {
 }
 
 const filteredAvatars = computed(() => {
-  const query = searchQuery.value.trim().toLowerCase();
-  const requiredTerms = [query, ...activeSearchTerms.value.map((term) => term.trim().toLowerCase())].filter(Boolean);
+  const matchesSearch = createAvatarSearch(searchQuery.value, activeSearchTerms.value);
   return avatars.value
     .filter((avatar) => {
-      const text = `${avatar.name} ${avatar.description} ${avatar.tags.join(" ")}`.toLowerCase();
-      const matchesQuery = requiredTerms.length === 0 || requiredTerms.every((term) => text.includes(term));
+      if (favoritesOnly.value && !favoriteAvatarIdSet.value.has(avatar.id)) return false;
+      if (!matchesSearch(avatar)) return false;
       const { multiTags } = splitTags(avatar.tags);
       const matchesMulti =
         activeMultiTags.value.length === 0 ||
         (multiTagMode.value === "all"
           ? activeMultiTags.value.every((tag) => multiTags.includes(tag))
           : activeMultiTags.value.some((tag) => multiTags.includes(tag)));
-      return matchesQuery && matchesMulti;
+      return matchesMulti;
     })
     .sort((left, right) => {
       const leftFavorite = favoriteAvatarIdSet.value.has(left.id) ? 1 : 0;
@@ -365,7 +345,7 @@ const thumbnailStatusText = computed(() => {
 
 const showAvatarBrowser = computed(() => sessionState.value.status === "authenticated");
 
-const visibleAvatarCount = computed(() => (showAvatarBrowser.value ? cacheState.value.itemCount : 0));
+
 
 const prioritizedThumbnailAvatarIds = computed(() => {
   const ids = visibleAvatarIds.value.filter((avatarId) => {
@@ -395,9 +375,9 @@ async function loadAvatars() {
 }
 
 function applyAvatarPayload(payload: AvatarCachePayload) {
-  avatars.value = payload.avatars;
+  avatars.value = uniqueAvatars(payload.avatars);
   cacheState.value = {
-    itemCount: payload.avatars.length,
+    itemCount: avatars.value.length,
     lastSyncedAt: payload.lastSyncedAt,
   };
 }
@@ -574,7 +554,8 @@ watch(
 );
 
 async function handleRefresh() {
-  if (isFetching.value) {
+  fetchConfirmOpen.value = false;
+  if (isFetching.value || !showAvatarBrowser.value) {
     return;
   }
 
@@ -739,16 +720,17 @@ async function handleDialogSetEyeHeight(eyeHeightMeters: number) {
 }
 
 async function handleSaveSettings(payload: { switchSettings: AvatarSwitchState; ui: UiSettings }) {
+  if (savingSettings.value) return;
+  savingSettings.value = true;
+  settingsMessage.value = "";
   try {
     switchSettings.value = await saveSwitchSettings(payload.switchSettings);
     uiSettings.value = payload.ui;
-    settingsMessage.value =
-      switchSettings.value.method === "api"
-        ? "Settings updated. Avatar switching will use the VRChat API."
-        : `Settings updated. OSC target: ${switchSettings.value.osc.host}:${switchSettings.value.osc.port}`;
     sidebarOpen.value = false;
   } catch (error) {
     settingsMessage.value = error instanceof Error ? error.message : "Failed to save switch settings.";
+  } finally {
+    savingSettings.value = false;
   }
 }
 </script>

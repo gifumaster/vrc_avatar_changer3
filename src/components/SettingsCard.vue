@@ -1,11 +1,9 @@
 <template>
-  <section class="card stack">
-    <div>
-      <p class="section-kicker">Settings</p>
-    </div>
+  <form id="avatar-settings" @submit.prevent="handleSave">
+    <h3>Avatar switching</h3>
 
     <label>
-      <span class="label">Avatar Switch Method</span>
+      <span class="label">Method</span>
       <select v-model="localMethod" class="text-input">
         <option value="osc">OSC</option>
         <option value="api">VRChat API</option>
@@ -18,7 +16,7 @@
           : "このPCで VRChat を起動しているときOSC機能で切り替えます。(推奨)"
       }}
     </p>
-    <div class="osc-settings-group" :class="{ 'osc-settings-disabled': localMethod !== 'osc' }">
+    <div v-show="localMethod === 'osc'" class="osc-settings-group">
       <label>
         <span class="label">OSC Host</span>
         <input v-model.trim="localHost" class="text-input" type="text" placeholder="127.0.0.1" :disabled="localMethod !== 'osc'" />
@@ -28,6 +26,7 @@
         <input v-model.number="localPort" class="text-input" type="number" min="1" max="65535" :disabled="localMethod !== 'osc'" />
       </label>
     </div>
+    <h3>Library</h3>
     <label class="row">
       <span>タグ機能を使う</span>
       <input v-model="localTagsEnabled" type="checkbox" />
@@ -36,8 +35,8 @@
       <span>Switchボタンを表示</span>
       <input v-model="localSwitchButtonsEnabled" type="checkbox" />
     </label>
-    <label>
-      <span class="label">最新取得件数</span>
+    <label class="row fetch-count">
+      <span>最新取得件数</span>
       <select v-model.number="localLatestFetchCount" class="text-input">
         <option :value="20">20</option>
         <option :value="50">50</option>
@@ -45,13 +44,7 @@
       </select>
     </label>
 
-    <div class="card-actions">
-      <button class="primary-button" type="button" :disabled="busy" @click="handleSave">
-        {{ busy ? "Saving..." : "Save Settings" }}
-      </button>
-    </div>
-    <p v-if="props.message" class="muted">{{ props.message }}</p>
-  </section>
+  </form>
 </template>
 
 <script setup lang="ts">
@@ -62,7 +55,6 @@ import type { AvatarSwitchState, UiSettings } from "@/types";
 const props = defineProps<{
   switchSettings: AvatarSwitchState;
   ui: UiSettings;
-  message?: string;
 }>();
 
 const emit = defineEmits<{
@@ -75,7 +67,6 @@ const localPort = ref(props.switchSettings.osc.port);
 const localTagsEnabled = ref(props.ui.tagsEnabled);
 const localSwitchButtonsEnabled = ref(props.ui.switchButtonsEnabled);
 const localLatestFetchCount = ref<20 | 50 | 100>(props.ui.latestFetchCount);
-const busy = ref(false);
 
 watch(
   () => props.switchSettings,
@@ -98,7 +89,6 @@ watch(
 );
 
 function handleSave() {
-  busy.value = true;
   const normalizedHost = localHost.value.trim() === "" ? "127.0.0.1" : localHost.value.trim();
   const normalizedPort = Number(localPort.value) || 9000;
 
@@ -120,22 +110,37 @@ function handleSave() {
 
   localHost.value = normalizedHost;
   localPort.value = normalizedPort;
-  busy.value = false;
 }
 </script>
 
 <style scoped>
 .settings-hint {
-  margin: -10px 0 2px;
-  line-height: 1.45;
+  margin: -6px 0 0;
+  line-height: 1.55;
 }
 
 .osc-settings-group {
   display: grid;
+  grid-template-columns: minmax(0, 1fr) 104px;
   gap: 12px;
 }
 
-.osc-settings-disabled {
-  opacity: 0.48;
+.fetch-count select { width: 104px; }
+input[type="checkbox"] {
+  appearance: none;
+  width: 36px;
+  height: 20px;
+  border: 1px solid #788391;
+  border-radius: 10px;
+  margin: 0;
+  cursor: pointer;
+  background: radial-gradient(circle at 9px center, #647182 5px, transparent 6px);
+}
+input:checked {
+  border-color: #0067cf;
+  background: radial-gradient(circle at 25px center, white 5px, transparent 6px) #0067cf;
+}
+@media (forced-colors: active) {
+  input[type="checkbox"] { appearance: auto; }
 }
 </style>

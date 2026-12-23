@@ -53,7 +53,7 @@ export type LoginResult = {
 export type SessionState = {
   status: "signed_out" | "pending_2fa" | "authenticated";
   username: string | null;
-  two_factor_required: boolean;
+  twoFactorRequired: boolean;
 };
 
 export type OscSettings = {

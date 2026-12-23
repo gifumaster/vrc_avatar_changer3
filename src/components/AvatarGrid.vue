@@ -4,18 +4,10 @@
       v-for="avatar in avatars"
       :key="avatar.id"
       :ref="(element) => registerAvatarCard(avatar.id, element)"
-      class="card avatar-card"
+      class="avatar-card"
     >
-      <div class="avatar-thumb avatar-clickable" @click="emit('select-avatar', avatar.id)">
-        <button
-          class="favorite-button"
-          :class="{ 'favorite-button-active': props.favoriteAvatarIds.includes(avatar.id) }"
-          type="button"
-          :aria-label="props.favoriteAvatarIds.includes(avatar.id) ? 'Remove from favorites' : 'Add to favorites'"
-          @click.stop="emit('toggle-favorite', avatar.id)"
-        >
-          ★
-        </button>
+      <div class="avatar-thumb avatar-clickable">
+        <button class="open-avatar" :aria-label="avatar.name" @click="emit('select-avatar', avatar.id)"></button>
         <img
           v-if="thumbnailSrc(avatar)"
           :src="thumbnailSrc(avatar) ?? undefined"
@@ -30,18 +22,31 @@
           type="button"
           @click.stop="emit('switch-avatar', avatar.id)"
         >
-          Switch
+          <UiIcon name="swap" /> Switch
         </button>
       </div>
       <div class="avatar-copy">
+        <button
+          class="favorite-button"
+          :class="{ 'favorite-button-active': props.favoriteAvatarIds.includes(avatar.id) }"
+          type="button"
+          :aria-label="props.favoriteAvatarIds.includes(avatar.id) ? 'Remove from favorites' : 'Add to favorites'"
+          @click.stop="emit('toggle-favorite', avatar.id)"
+        >
+          <UiIcon name="star" />
+        </button>
         <h3>{{ avatar.name }}</h3>
-        <p v-if="showTags && avatar.tags.length > 0" class="meta">{{ avatar.tags.join(" / ") }}</p>
+        <div v-if="showTags && avatar.tags.length" class="grid-tags" :title="avatar.tags.join(' / ')">
+          <span v-for="tag in avatar.tags.slice(0, 3)" :key="tag">{{ tag }}</span>
+          <span v-if="avatar.tags.length > 3">+{{ avatar.tags.length - 3 }}</span>
+        </div>
       </div>
     </article>
   </div>
 </template>
 
 <script setup lang="ts">
+import UiIcon from "./UiIcon.vue";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { onBeforeUnmount, onMounted, watch } from "vue";
 
@@ -81,19 +86,20 @@ function emitVisibleAvatarIds() {
   emit("visible-avatar-ids", orderedIds);
 }
 
-function registerAvatarCard(avatarId: string, element: Element | null) {
+function registerAvatarCard(avatarId: string, element: unknown) {
   const previousElement = avatarCardElements.get(avatarId);
   if (previousElement && observer) {
     observer.unobserve(previousElement);
   }
 
-  if (!element) {
+  if (!(element instanceof HTMLElement)) {
     avatarCardElements.delete(avatarId);
     visibleAvatarIds.delete(avatarId);
     emitVisibleAvatarIds();
     return;
   }
 
+  element.dataset.avatarId = avatarId;
   avatarCardElements.set(avatarId, element);
   observer?.observe(element);
 }
@@ -126,8 +132,7 @@ function rebuildObserver() {
     },
   );
 
-  for (const [avatarId, element] of avatarCardElements) {
-    (element as HTMLElement).dataset.avatarId = avatarId;
+  for (const element of avatarCardElements.values()) {
     observer.observe(element);
   }
 }
