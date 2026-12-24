@@ -91,6 +91,14 @@ struct AvatarScan {
 }
 
 impl AvatarScan {
+    fn into_updated_order(mut self) -> Vec<AvatarSummary> {
+        self.avatars.sort_by_cached_key(|avatar| {
+            std::cmp::Reverse(avatar.updated_at.as_deref()
+                .and_then(|value| chrono::DateTime::parse_from_rfc3339(value).ok()))
+        });
+        self.avatars
+    }
+
     // A short page only completes a scan if all received IDs and totals agree.
     fn append(&mut self, page: AvatarPage, sort: &str, log: &mut impl FnMut(&str)) -> Result<bool, &'static str> {
         let offset = self.avatars.len();
@@ -237,9 +245,14 @@ impl VrchatClient {
     where
         F: FnMut(usize, Option<usize>),
     {
-        // Restart from offset zero on overlap. Mixing pages from different
-        // orders, or skipping duplicates, could silently drop other avatars.
-        for sort in ["_updated_at", "_created_at"] {
+        // Updates can move avatars across page boundaries. Keep both scans
+        // in creation order and sort only after a complete, validated scan.
+        for attempt in 0..2 {
+            if attempt > 0 {
+                on_progress(0, None);
+                sleep(Duration::from_millis(AVATAR_PAGE_REQUEST_DELAY_MS)).await;
+            }
+            let sort = "_created_at";
             let mut scan = AvatarScan::default();
             loop {
                 let offset = scan.avatars.len();
@@ -253,14 +266,9 @@ impl VrchatClient {
                 };
                 on_progress(scan.avatars.len(), scan.total);
                 if complete {
-                    scan.avatars.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
                     log(&format!("Fetch all complete: {} unique IDs", scan.avatars.len()));
-                    return Ok(scan.avatars);
+                    return Ok(scan.into_updated_order());
                 }
-                sleep(Duration::from_millis(AVATAR_PAGE_REQUEST_DELAY_MS)).await;
-            }
-            if sort == "_updated_at" {
-                on_progress(0, None);
                 sleep(Duration::from_millis(AVATAR_PAGE_REQUEST_DELAY_MS)).await;
             }
         }
@@ -599,6 +607,21 @@ mod tests {
             thumbnail_version: None,
         }).collect();
         AvatarPage { avatars, total }
+    }
+
+    #[test]
+    fn sorts_across_pages_by_update_time_with_missing_dates_last() {
+        let mut first = page(0..100, None);
+        first.avatars[0].updated_at = Some("2026-01-02T01:00:00+09:00".into());
+        let mut last = page(100..101, None);
+        last.avatars[0].updated_at = Some("2026-01-01T23:00:00Z".into());
+        let mut scan = AvatarScan::default();
+        assert_eq!(scan.append(first, "_created_at", &mut |_| {}), Ok(false));
+        assert_eq!(scan.append(last, "_created_at", &mut |_| {}), Ok(true));
+        let sorted = scan.into_updated_order();
+        assert_eq!(sorted[0].id, "100");
+        assert_eq!(sorted[1].id, "0");
+        assert_eq!(sorted[2].id, "1");
     }
 
     #[test]

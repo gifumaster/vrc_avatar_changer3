@@ -1,12 +1,7 @@
 <template>
   <nav class="library-nav" aria-label="Avatar Changer">
     <div class="brand">
-      <svg width="40" height="44" viewBox="0 0 40 44" aria-hidden="true">
-        <path fill="#005bbb" d="M4 24 36 7v15L4 40z"/>
-        <path fill="#30baff" d="M4 24 23 14l13 8L17 33z"/>
-        <path fill="#0789fa" d="M17 3h19L17 18zM4 24l13 9-13 7z"/>
-        <path fill="#004fa8" d="M17 3v15l12-9z"/>
-      </svg>
+      <img src="../brand.svg" width="40" height="44" alt="" />
       Avatar<br>Changer
     </div>
     <button :aria-pressed="!favorites" @click="emit('update:favorites', false)">

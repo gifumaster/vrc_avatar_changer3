@@ -29,11 +29,11 @@
           <p class="dialog-description">{{ props.avatar.description || "No description" }}</p>
         </div>
         <section v-if="tagsEnabled" class="tag-editor">
-          <div v-if="multiTags.length" class="tag-section">
+          <div v-if="currentTags.length" class="tag-section">
             <p class="tag-section-title">Current tags</p>
-            <div v-if="multiTags.length > 0" class="tag-pill-row">
+            <div v-if="currentTags.length > 0" class="tag-pill-row">
               <button
-                v-for="tag in multiTags"
+                v-for="tag in currentTags"
                 :key="tag"
                 class="tag-pill"
                 type="button"
@@ -122,7 +122,7 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 import { openExternalUrl, refreshAvatarDetail, uploadAvatarImage } from "@/lib/commands";
 import { extractBase64Payload, processAvatarImageFile } from "@/lib/avatarImage";
 import { formatAvatarUploadError } from "@/lib/avatarUploadErrors";
-import { addMultiTag, removeTag, splitTags } from "@/lib/tags";
+import { SEASON_TAGS, addMultiTag, removeTag, splitTags } from "@/lib/tags";
 import type { AvatarCachePayload, AvatarSummary } from "@/lib/commands";
 
 const props = defineProps<{
@@ -172,8 +172,14 @@ const vrchatUrl = computed(() => {
   return `https://vrchat.com/home/avatar/${props.avatar.id}`;
 });
 
-const multiTags = computed(() => splitTags(editableTags.value).multiTags);
-const filteredTagSuggestions = computed(() => props.tagSuggestions.filter((tag) => !editableTags.value.includes(tag)).slice(0, 30));
+const currentTags = computed(() => {
+  const { seasonTag, multiTags } = splitTags(editableTags.value);
+  return seasonTag ? [seasonTag, ...multiTags] : multiTags;
+});
+const filteredTagSuggestions = computed(() => {
+  const suggestions = [...SEASON_TAGS, ...props.tagSuggestions];
+  return [...new Set(suggestions)].filter((tag) => !editableTags.value.includes(tag)).slice(0, 30);
+});
 
 watch(
   () => [props.open, props.avatar?.id, props.avatar?.tags] as const,

@@ -271,12 +271,12 @@ const filteredAvatars = computed(() => {
     .filter((avatar) => {
       if (favoritesOnly.value && !favoriteAvatarIdSet.value.has(avatar.id)) return false;
       if (!matchesSearch(avatar)) return false;
-      const { multiTags } = splitTags(avatar.tags);
+      const filterTags = getFilterTags(avatar.tags);
       const matchesMulti =
         activeMultiTags.value.length === 0 ||
         (multiTagMode.value === "all"
-          ? activeMultiTags.value.every((tag) => multiTags.includes(tag))
-          : activeMultiTags.value.some((tag) => multiTags.includes(tag)));
+          ? activeMultiTags.value.every((tag) => filterTags.includes(tag))
+          : activeMultiTags.value.some((tag) => filterTags.includes(tag)));
       return matchesMulti;
     })
     .sort((left, right) => {
@@ -290,7 +290,7 @@ const favoriteAvatarIdSet = computed(() => new Set(favoriteAvatarIds.value));
 const favoriteAvatarCount = computed(() => favoriteAvatarIds.value.length);
 
 const availableMultiTags = computed(() => {
-  return [...new Set([...avatars.value.flatMap((avatar) => splitTags(avatar.tags).multiTags), ...activeMultiTags.value])].sort(
+  return [...new Set([...avatars.value.flatMap((avatar) => getFilterTags(avatar.tags)), ...activeMultiTags.value])].sort(
     (left, right) => left.localeCompare(right),
   );
 });
@@ -308,6 +308,11 @@ const selectedAvatar = computed(() => {
 
   return avatars.value.find((avatar) => avatar.id === selectedAvatarId.value) ?? null;
 });
+
+function getFilterTags(tags: string[]) {
+  const { seasonTag, multiTags } = splitTags(tags);
+  return seasonTag ? [seasonTag, ...multiTags] : multiTags;
+}
 
 const fetchStatusText = computed(() => {
   if (fetchMode.value === "latest") {
