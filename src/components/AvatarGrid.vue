@@ -8,14 +8,7 @@
     >
       <div class="avatar-thumb avatar-clickable">
         <button class="open-avatar" :aria-label="avatar.name" @click="emit('select-avatar', avatar.id)"></button>
-        <img
-          v-if="thumbnailSrc(avatar)"
-          :src="thumbnailSrc(avatar) ?? undefined"
-          :alt="avatar.name"
-          class="avatar-image"
-          referrerpolicy="no-referrer"
-        />
-        <span v-else>No thumbnail yet</span>
+        <AvatarThumbnail :src="thumbnailSrc(avatar)" :alt="avatar.name" />
         <button
           v-if="showSwitchButton"
           class="primary-button avatar-thumb-action"
@@ -47,6 +40,7 @@
 
 <script setup lang="ts">
 import UiIcon from "./UiIcon.vue";
+import AvatarThumbnail from "./AvatarThumbnail.vue";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { onBeforeUnmount, onMounted, watch } from "vue";
 
@@ -88,6 +82,7 @@ function emitVisibleAvatarIds() {
 
 function registerAvatarCard(avatarId: string, element: unknown) {
   const previousElement = avatarCardElements.get(avatarId);
+  if (previousElement === element) return;
   if (previousElement && observer) {
     observer.unobserve(previousElement);
   }
@@ -116,6 +111,7 @@ function rebuildObserver() {
           continue;
         }
 
+        entry.target.classList.toggle("near-viewport", entry.isIntersecting);
         if (entry.isIntersecting) {
           visibleAvatarIds.add(avatarId);
         } else {

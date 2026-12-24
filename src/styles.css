@@ -405,14 +405,6 @@ input {
   cursor: pointer;
 }
 
-.avatar-image {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  position: absolute;
-  pointer-events: none;
-}
-
 .avatar-copy {
   position: relative;
   padding: 7px 34px 0 5px;
