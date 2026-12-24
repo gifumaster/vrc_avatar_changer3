@@ -278,11 +278,6 @@ const filteredAvatars = computed(() => {
           ? activeMultiTags.value.every((tag) => filterTags.includes(tag))
           : activeMultiTags.value.some((tag) => filterTags.includes(tag)));
       return matchesMulti;
-    })
-    .sort((left, right) => {
-      const leftFavorite = favoriteAvatarIdSet.value.has(left.id) ? 1 : 0;
-      const rightFavorite = favoriteAvatarIdSet.value.has(right.id) ? 1 : 0;
-      return rightFavorite - leftFavorite;
     });
 });
 
