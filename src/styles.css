@@ -316,7 +316,7 @@ input {
   overflow-wrap: anywhere;
 }
 
-.chip-active, .tag-pill:not(.tag-pill-candidate) {
+.chip-active, .tag-pill {
   color: #0059ab;
   background: #e3f0ff;
 }
@@ -587,9 +587,78 @@ body:has(.dialog-backdrop) { overflow: hidden; }
   flex-wrap: wrap;
   gap: 6px;
 }
-.tag-cloud, .tag-pill-row { margin-top: 8px; }
-.tag-cloud { max-height: 144px; overflow: auto; }
-.tag-editor-row .text-input { flex: 1; min-width: 0; padding: 8px 10px; }
+.assigned-tags { margin-top: 16px; }
+.tag-pill-row, .tag-editor-row { margin-top: 8px; }
+.tag-status { font-size: 12px; color: #566678; }
+.season-options {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  padding: 0;
+  margin: 0;
+  border: 0;
+  min-width: 0;
+}
+.season-options legend { padding: 0; margin-bottom: 8px; }
+.season-options label {
+  position: relative;
+  text-align: center;
+  font-size: 13px;
+  padding: 7px 0;
+  border: 1px solid #ccd5df;
+  margin-right: -1px;
+  cursor: pointer;
+}
+.season-options label:first-of-type { border-radius: 4px 0 0 4px; }
+.season-options label:last-of-type { border-radius: 0 4px 4px 0; margin-right: 0; }
+.season-options input { position: absolute; opacity: 0; width: 1px; }
+.season-options label:hover, .tag-choice:hover { background: #eef4fb; }
+.season-options label:has(:checked), .tag-choice[aria-pressed="true"] {
+  color: #0059ab;
+  background: #e7f2ff;
+  border-color: #4385cf;
+  z-index: 1;
+}
+.season-options label:has(:focus-visible), .tag-search:focus-within {
+  outline: 2px solid #0067d9;
+  outline-offset: 1px;
+}
+.tag-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+  border: 1px solid #b9c5d2;
+  border-radius: 4px;
+  flex: 1;
+  min-width: 0;
+  color: #52677c;
+}
+.tag-search input { flex: 1; min-width: 0; border: 0; outline: none; }
+.tag-search svg { width: 17px; }
+.tag-editor-row button { min-width: 78px; }
+.tag-cloud { margin-top: 12px; max-height: 184px; overflow: auto; padding: 2px; }
+.tag-choice {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  font-size: 13px;
+  background: white;
+  color: #35465a;
+  border: 1px solid #d6dee7;
+  border-radius: 4px;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.tag-choice svg { width: 14px; height: 14px; flex: none; stroke-width: 2.5; }
+.tag-choice[aria-pressed="false"] svg {
+  stroke: transparent;
+  border: 1px solid #97a7b9;
+  border-radius: 3px;
+}
+@media (max-width: 420px) {
+  .season-options label { font-size: 11px; }
+}
 .dialog-actions { flex-wrap: wrap; border-top: 1px solid #dde3ea; }
 .dialog-card :is(.primary-button, .ghost-button) { padding: 8px 12px; border-radius: 4px; }
 .dialog-card .ghost-button:not(.danger-button) {

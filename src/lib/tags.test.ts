@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { addMultiTag, removeTag, setSeasonTag, splitTags } from "@/lib/tags";
+import { addMultiTag, removeTag, searchTags, setSeasonTag, splitTags } from "@/lib/tags";
 
 describe("tags helpers", () => {
   it("deduplicates and separates season tags", () => {
@@ -27,4 +27,12 @@ describe("tags helpers", () => {
   it("removes only the requested tag", () => {
     expect(removeTag(["Spring", "cute", "cool"], "cute")).toEqual(["Spring", "cool"]);
   });
+});
+
+it("searches beyond the first 30 tags and reuses existing spelling", () => {
+  const tags = [...Array.from({ length: 30 }, (_, i) => String(i)), "Dress", "冬服"];
+  expect(searchTags(tags, " DRESS ").exact).toBe("Dress");
+  expect(searchTags(tags, "冬").matches).toEqual(["冬服"]);
+  expect(searchTags(tags, "winter").exact).toBe("Winter");
+  expect(searchTags(tags, "new").exact).toBeUndefined();
 });

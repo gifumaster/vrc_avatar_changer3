@@ -68,6 +68,7 @@
           :avatar="selectedAvatar"
           :tags-enabled="uiSettings.tagsEnabled"
           :tag-suggestions="availableTagSuggestions"
+          :saving-tags="savingTags"
           :is-favorite="selectedAvatar ? favoriteAvatarIdSet.has(selectedAvatar.id) : false"
           @close="selectedAvatarId = null"
           @notify="showToast($event.message, $event.tone)"
@@ -155,6 +156,7 @@ const activeSearchTerms = ref<string[]>([]);
 const activeMultiTags = ref<string[]>([]);
 const multiTagMode = ref<MultiTagMode>("all");
 const sidebarOpen = ref(false);
+const savingTags = ref(false);
 const savingSettings = ref(false);
 const selectedAvatarId = ref<string | null>(null);
 const fetchConfirmOpen = ref(false);
@@ -621,9 +623,14 @@ function handleRandomAvatar() {
 }
 
 async function handleSaveTags(payload: { avatarId: string; tags: string[] }) {
+  if (savingTags.value) return;
+  savingTags.value = true;
   try {
     applyAvatarPayload(await saveAvatarTags(payload.avatarId, payload.tags));
   } catch {
+    showToast("タグを保存できませんでした。もう一度お試しください。", "error");
+  } finally {
+    savingTags.value = false;
   }
 }
 

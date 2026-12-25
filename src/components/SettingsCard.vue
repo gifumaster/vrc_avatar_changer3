@@ -38,9 +38,7 @@
     <label class="row fetch-count">
       <span>最新取得件数</span>
       <select v-model.number="localLatestFetchCount" class="text-input">
-        <option :value="20">20</option>
-        <option :value="50">50</option>
-        <option :value="100">100</option>
+        <option v-for="count in LATEST_FETCH_COUNTS" :key="count" :value="count">{{ count }}</option>
       </select>
     </label>
 
@@ -50,7 +48,7 @@
 <script setup lang="ts">
 import { ref, watch } from "vue";
 
-import type { AvatarSwitchState, UiSettings } from "@/types";
+import { LATEST_FETCH_COUNTS, type AvatarSwitchState, type UiSettings } from "@/types";
 
 const props = defineProps<{
   switchSettings: AvatarSwitchState;
@@ -66,7 +64,7 @@ const localHost = ref(props.switchSettings.osc.host);
 const localPort = ref(props.switchSettings.osc.port);
 const localTagsEnabled = ref(props.ui.tagsEnabled);
 const localSwitchButtonsEnabled = ref(props.ui.switchButtonsEnabled);
-const localLatestFetchCount = ref<20 | 50 | 100>(props.ui.latestFetchCount);
+const localLatestFetchCount = ref(props.ui.latestFetchCount);
 
 watch(
   () => props.switchSettings,

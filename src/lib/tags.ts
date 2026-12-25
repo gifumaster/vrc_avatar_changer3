@@ -40,3 +40,12 @@ export function addMultiTag(tags: string[], newTag: string): string[] {
 export function removeTag(tags: string[], target: string): string[] {
   return tags.filter((tag) => tag !== target);
 }
+
+export function searchTags(suggestions: string[], query: string) {
+  const key = query.trim().toLowerCase();
+  const matches = suggestions.filter((tag) => tag.toLowerCase().includes(key));
+  const exact = matches.find((tag) => tag === query.trim())
+    ?? matches.find((tag) => tag.toLowerCase() === key)
+    ?? SEASON_TAGS.find((tag) => tag.toLowerCase() === key);
+  return { matches, exact };
+}

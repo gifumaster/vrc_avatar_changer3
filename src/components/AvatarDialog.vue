@@ -21,7 +21,15 @@
           />
           <div v-else class="dialog-image dialog-image-empty">No thumbnail</div>
         </div>
-
+        <div v-if="tagsEnabled && currentTags.length" class="assigned-tags">
+          <p class="tag-section-title">Assigned tags ({{ currentTags.length }})</p>
+          <div class="tag-pill-row">
+            <button v-for="tag in currentTags" :key="tag" class="tag-pill" type="button"
+              :disabled="savingTags" :aria-label="'Remove ' + tag" @click="saveTags(removeTag(avatarTags, tag))">
+              {{ tag }} <span aria-hidden="true">×</span>
+            </button>
+          </div>
+        </div>
       </div>
       <div class="dialog-body">
         <div class="dialog-summary">
@@ -29,50 +37,38 @@
           <p class="dialog-description">{{ props.avatar.description || "No description" }}</p>
         </div>
         <section v-if="tagsEnabled" class="tag-editor">
-          <div v-if="currentTags.length" class="tag-section">
-            <p class="tag-section-title">Current tags</p>
-            <div v-if="currentTags.length > 0" class="tag-pill-row">
-              <button
-                v-for="tag in currentTags"
-                :key="tag"
-                class="tag-pill"
-                type="button"
-                :aria-label="'Remove tag ' + tag"
-                @click="handleRemoveTag(tag)"
-              >
-                {{ tag }} <span aria-hidden="true">×</span>
-              </button>
-            </div>
-          </div>
-          <div class="tag-editor-row">
-            <input
-              v-model="draftTag"
-              class="text-input"
-              type="text"
-              placeholder="Add tag"
-              @keydown.enter.prevent="handleAddTag()"
-            />
-            <button class="ghost-button" type="button" @click="handleAddTag()">Add Tag</button>
-          </div>
-
-          <section class="tag-candidate-panel">
+          <fieldset class="season-options" :disabled="savingTags">
+            <legend class="tag-section-title">Season</legend>
+            <label v-for="season in [null, ...SEASON_TAGS]" :key="season ?? 'none'">
+              <input type="radio" name="season" :checked="selected.seasonTag === season"
+                @change="saveTags(setSeasonTag(avatarTags, season))" />
+              {{ season ?? "None" }}
+            </label>
+          </fieldset>
+          <div>
             <div class="tag-candidate-header">
-              <p class="tag-section-title">Existing tags</p>
-              <span class="muted">{{ filteredTagSuggestions.length }} shown</span>
+              <label for="tag-query" class="tag-section-title">Tags</label>
+              <span class="tag-status" role="status">{{ savingTags ? "Saving…" : "Auto-save" }}</span>
             </div>
-            <div v-if="filteredTagSuggestions.length > 0" class="tag-cloud">
-              <button
-                v-for="tag in filteredTagSuggestions"
-                :key="tag"
-                class="tag-pill tag-pill-candidate"
-                type="button"
-                @click="handleAddTag(tag)"
-              >
-                {{ tag }}
+            <div class="tag-editor-row">
+              <div class="tag-search">
+                <UiIcon name="search" />
+                <input id="tag-query" v-model="draftTag" type="search" placeholder="Find or create a tag"
+                  @keydown.enter="onTagEnter" @keydown.esc="clearSearch" />
+              </div>
+              <button type="button" class="primary-button" :disabled="savingTags || !canAdd" @click="addDraft">
+                {{ alreadyAdded ? "Added" : existingTag ? "Add" : "Create" }}
               </button>
             </div>
-            <p v-else class="muted">No matching existing tags.</p>
-          </section>
+            <div v-if="matches.length" class="tag-cloud">
+              <button v-for="tag in matches" :key="tag" type="button" class="tag-choice"
+                :aria-pressed="selected.multiTags.includes(tag)" :disabled="savingTags"
+                @click="toggleTag(tag)">
+                <UiIcon name="check" />{{ tag }}
+              </button>
+            </div>
+            <p v-else class="tag-status">{{ draftTag.trim() ? "No matching tags" : "Type a name to create your first tag." }}</p>
+          </div>
         </section>
       </div>
     </div>
@@ -122,13 +118,14 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 import { openExternalUrl, refreshAvatarDetail, uploadAvatarImage } from "@/lib/commands";
 import { extractBase64Payload, processAvatarImageFile } from "@/lib/avatarImage";
 import { formatAvatarUploadError } from "@/lib/avatarUploadErrors";
-import { SEASON_TAGS, addMultiTag, removeTag, splitTags } from "@/lib/tags";
+import { SEASON_TAGS, addMultiTag, removeTag, setSeasonTag, splitTags, searchTags } from "@/lib/tags";
 import type { AvatarCachePayload, AvatarSummary } from "@/lib/commands";
 
 const props = defineProps<{
   open: boolean;
   avatar: AvatarSummary | null;
   tagsEnabled: boolean;
+  savingTags: boolean;
   tagSuggestions: string[];
   isFavorite: boolean;
 }>();
@@ -144,7 +141,6 @@ const emit = defineEmits<{
 }>();
 
 const draftTag = ref("");
-const editableTags = ref<string[]>([]);
 const busy = ref(false);
 const uploadBusy = ref(false);
 const errorMessage = ref("");
@@ -172,17 +168,19 @@ const vrchatUrl = computed(() => {
   return `https://vrchat.com/home/avatar/${props.avatar.id}`;
 });
 
+const selected = computed(() => splitTags(avatarTags.value));
 const currentTags = computed(() => {
-  const { seasonTag, multiTags } = splitTags(editableTags.value);
+  const { seasonTag, multiTags } = selected.value;
   return seasonTag ? [seasonTag, ...multiTags] : multiTags;
 });
-const filteredTagSuggestions = computed(() => {
-  const suggestions = [...SEASON_TAGS, ...props.tagSuggestions];
-  return [...new Set(suggestions)].filter((tag) => !editableTags.value.includes(tag)).slice(0, 30);
-});
+const search = computed(() => searchTags(props.tagSuggestions, draftTag.value));
+const matches = computed(() => search.value.matches);
+const existingTag = computed(() => search.value.exact);
+const alreadyAdded = computed(() => currentTags.value.includes(existingTag.value ?? ""));
+const canAdd = computed(() => !!draftTag.value.trim() && !alreadyAdded.value);
 
 watch(
-  () => [props.open, props.avatar?.id, props.avatar?.tags] as const,
+  [() => props.open, () => props.avatar?.id],
   () => {
     resetEditorState();
   },
@@ -264,35 +262,34 @@ async function handleImageSelected(event: Event) {
   }
 }
 
-function handleAddTag(tag = draftTag.value) {
-  const nextTags = addMultiTag(editableTags.value, tag);
-  if (nextTags === editableTags.value) {
-    return;
-  }
+function saveTags(tags: string[]) {
+  if (!props.avatar || props.savingTags) return;
+  emit("save-tags", { avatarId: props.avatar.id, tags });
+}
 
-  editableTags.value = nextTags;
+function toggleTag(tag: string) {
+  const tags = avatarTags.value;
+  saveTags(selected.value.multiTags.includes(tag) ? removeTag(tags, tag) : addMultiTag(tags, tag));
+}
+
+function addDraft() {
+  if (!canAdd.value || props.savingTags) return;
+  saveTags(addMultiTag(avatarTags.value, existingTag.value ?? draftTag.value));
   draftTag.value = "";
-  emitSaveTags();
 }
 
-function handleRemoveTag(tag: string) {
-  editableTags.value = removeTag(editableTags.value, tag);
-  emitSaveTags();
+function onTagEnter(event: KeyboardEvent) {
+  if (event.isComposing || event.keyCode === 229) return;
+  event.preventDefault();
+  addDraft();
 }
 
-function emitSaveTags() {
-  if (!props.avatar) {
-    return;
-  }
-
-  emit("save-tags", {
-    avatarId: props.avatar.id,
-    tags: editableTags.value,
-  });
+function clearSearch(event: KeyboardEvent) {
+  if (draftTag.value || event.isComposing) event.stopPropagation();
+  if (!event.isComposing) draftTag.value = "";
 }
 
 function resetEditorState() {
-  editableTags.value = [...avatarTags.value];
   draftTag.value = "";
   errorMessage.value = "";
   if (imageInputRef.value) {

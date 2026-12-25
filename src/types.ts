@@ -31,8 +31,10 @@ export type AvatarSwitchState = {
   osc: OscState;
 };
 
+export const LATEST_FETCH_COUNTS = [5, 20, 50, 100] as const;
+
 export type UiSettings = {
   tagsEnabled: boolean;
   switchButtonsEnabled: boolean;
-  latestFetchCount: 20 | 50 | 100;
+  latestFetchCount: (typeof LATEST_FETCH_COUNTS)[number];
 };
