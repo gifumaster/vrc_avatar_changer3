@@ -24,6 +24,14 @@ const THUMBNAIL_DIR_NAME: &str = "thumbnails";
 const AVATAR_CACHE_FILE: &str = "avatars.json";
 const THUMBNAIL_REQUEST_DELAY_MS: u64 = 250;
 
+#[derive(serde::Deserialize)]
+pub struct TagImport {
+    id: String,
+    description: String,
+    tags: Vec<String>,
+    additions: Vec<String>,
+}
+
 pub struct AvatarCache {
     base_dir: PathBuf,
     thumbnail_dir: PathBuf,
@@ -216,6 +224,28 @@ impl AvatarCache {
             self.write_payload(&latest)?;
         }
         Ok(latest)
+    }
+
+    pub fn import_tags(&self, updates: Vec<TagImport>) -> Result<AvatarCachePayload, String> {
+        let _guard = CACHE_LOCK.lock().map_err(|e| e.to_string())?;
+        let mut payload = self.load_locked()?;
+        let mut pending: HashMap<_, _> = updates.into_iter()
+            .map(|update| (update.id.clone(), update))
+            .collect();
+        let stale = "一覧が変更されました。インポートを開き直してください。";
+        for avatar in &mut payload.avatars {
+            if let Some(update) = pending.remove(&avatar.id) {
+                if avatar.tags != update.tags || avatar.description != update.description {
+                    return Err(stale.into());
+                }
+                avatar.tags.extend(update.additions);
+            }
+        }
+        if !pending.is_empty() {
+            return Err(stale.into());
+        }
+        self.write_payload(&payload)?;
+        Ok(payload)
     }
 
     pub fn update_avatar_tags(
@@ -416,15 +446,45 @@ mod tests {
         assert_eq!(items[0].thumbnail_path.as_deref(), Some("cached.jpg"));
     }
 
-    #[test]
-    fn repairs_old_file_and_keeps_tags_on_refresh() {
+    fn test_cache() -> AvatarCache {
         let base_dir = std::env::temp_dir().join(format!("avatar-test-{}-{}", std::process::id(), chrono::Utc::now().timestamp_micros()));
         fs::create_dir(&base_dir).unwrap();
-        let cache = AvatarCache {
+        AvatarCache {
             cache_file: base_dir.join(AVATAR_CACHE_FILE),
             thumbnail_dir: base_dir.join(THUMBNAIL_DIR_NAME),
             base_dir,
+        }
+    }
+
+    #[test]
+    fn imports_only_after_validating_the_entire_batch() {
+        let cache = test_cache();
+        let mut a = avatar("a");
+        a.description = "Tags: Dress".into();
+        a.tags.push("Winter".into());
+        cache.store("owner", vec![a, avatar("b")], "now".into()).unwrap();
+        let update = || TagImport {
+            id: "a".into(),
+            tags: vec!["Winter".into()],
+            description: "Tags: Dress".into(),
+            additions: vec!["Dress".into()],
         };
+        let stale = TagImport { id: "b".into(), ..update() };
+        assert!(cache.import_tags(vec![update(), stale]).is_err());
+        assert_eq!(cache.load().unwrap().avatars[0].tags, ["Winter"]);
+        cache.import_tags(vec![update()]).unwrap();
+        let saved = cache.load().unwrap();
+        assert_eq!(saved.avatars[0].tags, ["Winter", "Dress"]);
+        assert_eq!(saved.avatars[0].description, "Tags: Dress");
+        assert!(saved.avatars[1].tags.is_empty());
+        assert!(cache.import_tags(vec![update()]).is_err());
+        fs::remove_file(cache.cache_file).unwrap();
+        fs::remove_dir(cache.base_dir).unwrap();
+    }
+
+    #[test]
+    fn repairs_old_file_and_keeps_tags_on_refresh() {
+        let cache = test_cache();
         let mut first = avatar("a");
         first.tags.push("Winter".into());
         let payload = AvatarCachePayload {

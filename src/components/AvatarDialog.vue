@@ -37,6 +37,19 @@
           <p class="dialog-description">{{ props.avatar.description || "No description" }}</p>
         </div>
         <section v-if="tagsEnabled" class="tag-editor">
+          <div v-if="tagImport.found" class="tag-import">
+            <div class="tag-candidate-header">
+              <span class="tag-section-title">From Description</span>
+              <button v-if="tagImport.additions.length" class="ghost-button" type="button"
+                :disabled="savingTags" @click="saveTags([...avatarTags, ...tagImport.additions])">
+                Import tags ({{ tagImport.additions.length }})
+              </button>
+            </div>
+            <div class="tag-status">
+              {{ tagImport.additions.length ? "追加候補　" + tagImport.additions.join("、") : "追加できるタグはありません" }}
+            </div>
+            <div v-if="tagImport.conflicts.length" class="tag-status">季節の競合で除外　{{ tagImport.conflicts.join("、") }}</div>
+          </div>
           <fieldset class="season-options" :disabled="savingTags">
             <legend class="tag-section-title">Season</legend>
             <label v-for="season in [null, ...SEASON_TAGS]" :key="season ?? 'none'">
@@ -112,6 +125,7 @@
 <script setup lang="ts">
 import AppDialog from "./AppDialog.vue";
 import UiIcon from "./UiIcon.vue";
+import { planTagImport } from "@/lib/tagImport";
 import { computed, ref, watch } from "vue";
 import { convertFileSrc } from "@tauri-apps/api/core";
 
@@ -146,6 +160,7 @@ const uploadBusy = ref(false);
 const errorMessage = ref("");
 const imageInputRef = ref<HTMLInputElement | null>(null);
 const avatarTags = computed(() => props.avatar?.tags ?? []);
+const tagImport = computed(() => planTagImport(props.avatar?.description ?? "", avatarTags.value));
 
 const thumbnailSrc = computed(() => {
   if (!props.avatar) {

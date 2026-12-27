@@ -4,9 +4,9 @@ VRChat のアバター一覧を取得し、検索・タグ管理・OSC または
 
 ## ダウンロード
 
-最新版は GitHub Releases から取得してください。
+[Avatar Changer 配布ページ](https://gifumaster.github.io/vrc_avatar_changer3/) から Windows 版の最新版をダウンロードできます。画面例やセットアップ手順も掲載しています。
 
-- Release ページ: [https://github.com/gifumaster/vrc_avatar_changer3/releases](https://github.com/gifumaster/vrc_avatar_changer3/releases)
+過去のバージョンは [GitHub Releases](https://github.com/gifumaster/vrc_avatar_changer3/releases) から取得できます。
 
 配布物は通常次のどちらかです。
 

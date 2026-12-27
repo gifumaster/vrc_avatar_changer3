@@ -14,7 +14,8 @@
         <span>{{ toastMessage }}</span>
       </div>
     </div>
-    <main class="layout" :inert="fetchConfirmOpen || eyeHeightDialogOpen || !!selectedAvatar">
+    <main class="layout" :inert="importOpen || fetchConfirmOpen || eyeHeightDialogOpen || !!selectedAvatar">
+      <TagImportDialog v-if="importOpen" :avatars="avatars" @close="importOpen = false" @saved="finishImport" />
       <section class="panel-wide main-shell">
         <SearchToolbar
           :authenticated="showAvatarBrowser"
@@ -105,6 +106,10 @@
             <span>{{ favoriteAvatarCount }} / {{ MAX_FAVORITE_AVATAR_COUNT }}</span>
           </div>
           <SettingsCard :switch-settings="switchSettings" :ui="uiSettings" @save="handleSaveSettings" />
+          <button v-if="showAvatarBrowser && uiSettings.tagsEnabled" class="ghost-button"
+            :disabled="isFetching || savingTags || !avatars.length" @click="importOpen = true">
+            Import tags from Description…
+          </button>
         </section>
         <footer class="settings-footer">
           <p v-if="settingsMessage" role="alert" class="error-text">{{ settingsMessage }}</p>
@@ -130,6 +135,7 @@ import EyeHeightDialog from "@/components/EyeHeightDialog.vue";
 import LoginCard from "@/components/LoginCard.vue";
 import SearchToolbar from "@/components/SearchToolbar.vue";
 import SettingsCard from "@/components/SettingsCard.vue";
+import TagImportDialog from "@/components/TagImportDialog.vue";
 import {
   cacheAvatarThumbnails,
   clearSavedSession,
@@ -157,6 +163,7 @@ const activeMultiTags = ref<string[]>([]);
 const multiTagMode = ref<MultiTagMode>("all");
 const sidebarOpen = ref(false);
 const savingTags = ref(false);
+const importOpen = ref(false);
 const savingSettings = ref(false);
 const selectedAvatarId = ref<string | null>(null);
 const fetchConfirmOpen = ref(false);
@@ -620,6 +627,12 @@ function handleRandomAvatar() {
 
   const randomIndex = Math.floor(Math.random() * filteredAvatars.value.length);
   selectedAvatarId.value = filteredAvatars.value[randomIndex]?.id ?? null;
+}
+
+function finishImport(payload: AvatarCachePayload, count: number) {
+  applyAvatarPayload(payload);
+  importOpen.value = false;
+  showToast(`${count} 件のアバターにタグを追加しました。`, "success");
 }
 
 async function handleSaveTags(payload: { avatarId: string; tags: string[] }) {

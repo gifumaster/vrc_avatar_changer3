@@ -89,6 +89,10 @@ export async function loadCachedAvatarList(): Promise<AvatarCachePayload> {
   return invoke<AvatarCachePayload>("load_cached_avatar_list");
 }
 
+export function importAvatarTags(updates: (Pick<AvatarSummary, "id" | "description" | "tags"> & { additions: string[] })[]) {
+  return invoke<AvatarCachePayload>("import_avatar_tags", { updates });
+}
+
 export async function saveAvatarTags(avatarId: string, tags: string[]): Promise<AvatarCachePayload> {
   return invoke<AvatarCachePayload>("save_avatar_tags", { avatarId, tags });
 }

@@ -582,6 +582,8 @@ body:has(.dialog-backdrop) { overflow: hidden; }
   gap: 16px;
 }
 .tag-section-title { margin: 0; font-weight: 600; }
+.tag-import { overflow-wrap: anywhere; max-height: 140px; overflow-y: auto; }
+.tag-import .tag-status { margin-top: 5px; }
 .tag-cloud, .tag-pill-row, .tag-editor-row, .dialog-actions-group {
   display: flex;
   flex-wrap: wrap;
