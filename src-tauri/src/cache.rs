@@ -24,14 +24,6 @@ const THUMBNAIL_DIR_NAME: &str = "thumbnails";
 const AVATAR_CACHE_FILE: &str = "avatars.json";
 const THUMBNAIL_REQUEST_DELAY_MS: u64 = 250;
 
-#[derive(serde::Deserialize)]
-pub struct TagImport {
-    id: String,
-    description: String,
-    tags: Vec<String>,
-    additions: Vec<String>,
-}
-
 pub struct AvatarCache {
     base_dir: PathBuf,
     thumbnail_dir: PathBuf,
@@ -226,28 +218,6 @@ impl AvatarCache {
         Ok(latest)
     }
 
-    pub fn import_tags(&self, updates: Vec<TagImport>) -> Result<AvatarCachePayload, String> {
-        let _guard = CACHE_LOCK.lock().map_err(|e| e.to_string())?;
-        let mut payload = self.load_locked()?;
-        let mut pending: HashMap<_, _> = updates.into_iter()
-            .map(|update| (update.id.clone(), update))
-            .collect();
-        let stale = "一覧が変更されました。インポートを開き直してください。";
-        for avatar in &mut payload.avatars {
-            if let Some(update) = pending.remove(&avatar.id) {
-                if avatar.tags != update.tags || avatar.description != update.description {
-                    return Err(stale.into());
-                }
-                avatar.tags.extend(update.additions);
-            }
-        }
-        if !pending.is_empty() {
-            return Err(stale.into());
-        }
-        self.write_payload(&payload)?;
-        Ok(payload)
-    }
-
     pub fn update_avatar_tags(
         &self,
         avatar_id: &str,
@@ -401,6 +371,8 @@ fn merge_cached_avatar(
             .thumbnail_version
             .or_else(|| existing_avatar.and_then(|item| item.thumbnail_version)),
         tags,
+        // Missing field means unknown, while an explicit empty list clears synced tags.
+        vrchat_tags: avatar.vrchat_tags.or_else(|| existing_avatar.and_then(|item| item.vrchat_tags.clone())),
         ..avatar
     }
 }
@@ -425,6 +397,7 @@ mod tests {
             name: "test".into(),
             description: String::new(),
             tags: vec![],
+            vrchat_tags: None,
             updated_at: None,
             thumbnail_url: Some("test".into()),
             thumbnail_path: None,
@@ -447,8 +420,17 @@ mod tests {
     }
 
     fn test_cache() -> AvatarCache {
-        let base_dir = std::env::temp_dir().join(format!("avatar-test-{}-{}", std::process::id(), chrono::Utc::now().timestamp_micros()));
-        fs::create_dir(&base_dir).unwrap();
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static NEXT_ID: AtomicUsize = AtomicUsize::new(0);
+        let base_dir = loop {
+            let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+            let path = std::env::temp_dir().join(format!("avatar-test-{}-{id}", std::process::id()));
+            match fs::create_dir(&path) {
+                Ok(()) => break path,
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => panic!("Failed to create test cache at {path:?}: {e}"),
+            }
+        };
         AvatarCache {
             cache_file: base_dir.join(AVATAR_CACHE_FILE),
             thumbnail_dir: base_dir.join(THUMBNAIL_DIR_NAME),
@@ -457,29 +439,35 @@ mod tests {
     }
 
     #[test]
-    fn imports_only_after_validating_the_entire_batch() {
-        let cache = test_cache();
-        let mut a = avatar("a");
-        a.description = "Tags: Dress".into();
-        a.tags.push("Winter".into());
-        cache.store("owner", vec![a, avatar("b")], "now".into()).unwrap();
-        let update = || TagImport {
-            id: "a".into(),
-            tags: vec!["Winter".into()],
-            description: "Tags: Dress".into(),
-            additions: vec!["Dress".into()],
-        };
-        let stale = TagImport { id: "b".into(), ..update() };
-        assert!(cache.import_tags(vec![update(), stale]).is_err());
-        assert_eq!(cache.load().unwrap().avatars[0].tags, ["Winter"]);
-        cache.import_tags(vec![update()]).unwrap();
-        let saved = cache.load().unwrap();
-        assert_eq!(saved.avatars[0].tags, ["Winter", "Dress"]);
-        assert_eq!(saved.avatars[0].description, "Tags: Dress");
-        assert!(saved.avatars[1].tags.is_empty());
-        assert!(cache.import_tags(vec![update()]).is_err());
-        fs::remove_file(cache.cache_file).unwrap();
-        fs::remove_dir(cache.base_dir).unwrap();
+    fn concurrent_test_caches_have_distinct_directories() {
+        let workers: Vec<_> = (0..8).map(|_| std::thread::spawn(test_cache)).collect();
+        let dirs: HashSet<_> = workers.into_iter()
+            .map(|worker| worker.join().unwrap().base_dir)
+            .collect();
+        assert_eq!(dirs.len(), 8);
+        for dir in dirs {
+            fs::remove_dir(dir).unwrap();
+        }
+    }
+
+    #[test]
+    fn refresh_replaces_only_remote_tags_and_reads_legacy_cache() {
+        let mut json = serde_json::to_value(avatar("a")).unwrap();
+        json.as_object_mut().unwrap().remove("vrchatTags");
+        let mut old: AvatarSummary = serde_json::from_value(json).unwrap();
+        assert!(old.vrchat_tags.is_none());
+        old.tags.push("Local".into());
+        let mut fetched = avatar("a");
+        fetched.vrchat_tags = Some(vec!["winter".into()]);
+        let synced = merge_cached_avatar(fetched, Some(&[old]));
+        assert_eq!(synced.tags, ["Local"]);
+        let retained = merge_cached_avatar(avatar("a"), Some(&[synced]));
+        assert_eq!(retained.vrchat_tags.as_ref().unwrap()[0], "winter");
+        let mut cleared = avatar("a");
+        cleared.vrchat_tags = Some(vec![]);
+        let result = merge_cached_avatar(cleared, Some(&[retained]));
+        assert_eq!(result.tags, ["Local"]);
+        assert_eq!(result.vrchat_tags, Some(vec![]));
     }
 
     #[test]

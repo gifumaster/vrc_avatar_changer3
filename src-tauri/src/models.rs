@@ -20,6 +20,8 @@ pub struct AvatarSummary {
     #[serde(rename = "thumbnailVersion")]
     pub thumbnail_version: Option<i64>,
     pub tags: Vec<String>,
+    #[serde(default, rename = "vrchatTags")]
+    pub vrchat_tags: Option<Vec<String>>,
     #[serde(rename = "updatedAt")]
     pub updated_at: Option<String>,
 }

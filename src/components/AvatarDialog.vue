@@ -22,7 +22,7 @@
           <div v-else class="dialog-image dialog-image-empty">No thumbnail</div>
         </div>
         <div v-if="tagsEnabled && currentTags.length" class="assigned-tags">
-          <p class="tag-section-title">Assigned tags ({{ currentTags.length }})</p>
+          <p class="tag-section-title">Local tags ({{ currentTags.length }})</p>
           <div class="tag-pill-row">
             <button v-for="tag in currentTags" :key="tag" class="tag-pill" type="button"
               :disabled="savingTags" :aria-label="'Remove ' + tag" @click="saveTags(removeTag(avatarTags, tag))">
@@ -37,21 +37,17 @@
           <p class="dialog-description">{{ props.avatar.description || "No description" }}</p>
         </div>
         <section v-if="tagsEnabled" class="tag-editor">
-          <div v-if="tagImport.found" class="tag-import">
+          <div v-if="props.avatar.vrchatTags?.length">
             <div class="tag-candidate-header">
-              <span class="tag-section-title">From Description</span>
-              <button v-if="tagImport.additions.length" class="ghost-button" type="button"
-                :disabled="savingTags" @click="saveTags([...avatarTags, ...tagImport.additions])">
-                Import tags ({{ tagImport.additions.length }})
-              </button>
+              <span class="tag-section-title">VRChat tags</span>
+              <span class="tag-status">Read-only</span>
             </div>
-            <div class="tag-status">
-              {{ tagImport.additions.length ? "追加候補　" + tagImport.additions.join("、") : "追加できるタグはありません" }}
+            <div class="tag-pill-row">
+              <span v-for="tag in props.avatar.vrchatTags" :key="tag" class="synced-tag">{{ tag }}</span>
             </div>
-            <div v-if="tagImport.conflicts.length" class="tag-status">季節の競合で除外　{{ tagImport.conflicts.join("、") }}</div>
           </div>
           <fieldset class="season-options" :disabled="savingTags">
-            <legend class="tag-section-title">Season</legend>
+            <legend class="tag-section-title">Local season</legend>
             <label v-for="season in [null, ...SEASON_TAGS]" :key="season ?? 'none'">
               <input type="radio" name="season" :checked="selected.seasonTag === season"
                 @change="saveTags(setSeasonTag(avatarTags, season))" />
@@ -60,7 +56,7 @@
           </fieldset>
           <div>
             <div class="tag-candidate-header">
-              <label for="tag-query" class="tag-section-title">Tags</label>
+              <label for="tag-query" class="tag-section-title">Local tags</label>
               <span class="tag-status" role="status">{{ savingTags ? "Saving…" : "Auto-save" }}</span>
             </div>
             <div class="tag-editor-row">
@@ -125,7 +121,6 @@
 <script setup lang="ts">
 import AppDialog from "./AppDialog.vue";
 import UiIcon from "./UiIcon.vue";
-import { planTagImport } from "@/lib/tagImport";
 import { computed, ref, watch } from "vue";
 import { convertFileSrc } from "@tauri-apps/api/core";
 
@@ -160,7 +155,6 @@ const uploadBusy = ref(false);
 const errorMessage = ref("");
 const imageInputRef = ref<HTMLInputElement | null>(null);
 const avatarTags = computed(() => props.avatar?.tags ?? []);
-const tagImport = computed(() => planTagImport(props.avatar?.description ?? "", avatarTags.value));
 
 const thumbnailSrc = computed(() => {
   if (!props.avatar) {

@@ -260,10 +260,26 @@ input {
 
 .filter-group-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
 }
+
+.source-controls, .mode-toggle { display: flex; align-items: center; gap: 10px; }
+.tag-sources { display: flex; border: 1px solid #cbd6e1; border-radius: 4px; overflow: hidden; }
+.tag-sources button {
+  padding: 6px 12px;
+  border: 0;
+  background: white;
+  font-size: 13px;
+  color: #40536a;
+  cursor: pointer;
+}
+.tag-sources button + button { border-left: 1px solid #cbd6e1; }
+.tag-sources button:hover { background: #eef4fb; }
+.tag-sources button[aria-pressed="true"] { background: #0067cf; color: white; }
+.tag-sources button:focus-visible { outline-offset: -3px; }
 
 .filter-label {
   font-size: 0.82rem;
@@ -582,8 +598,14 @@ body:has(.dialog-backdrop) { overflow: hidden; }
   gap: 16px;
 }
 .tag-section-title { margin: 0; font-weight: 600; }
-.tag-import { overflow-wrap: anywhere; max-height: 140px; overflow-y: auto; }
-.tag-import .tag-status { margin-top: 5px; }
+.synced-tag {
+  background: #eef2f7;
+  color: #39516b;
+  font-size: 13px;
+  padding: 4px 9px;
+  border-radius: 4px;
+  overflow-wrap: anywhere;
+}
 .tag-cloud, .tag-pill-row, .tag-editor-row, .dialog-actions-group {
   display: flex;
   flex-wrap: wrap;

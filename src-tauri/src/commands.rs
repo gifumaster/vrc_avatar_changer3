@@ -46,11 +46,6 @@ pub fn load_cached_avatar_list() -> Result<AvatarCachePayload, String> {
 }
 
 #[tauri::command]
-pub async fn import_avatar_tags(updates: Vec<crate::cache::TagImport>) -> Result<AvatarCachePayload, String> {
-    AvatarCache::new()?.import_tags(updates)
-}
-
-#[tauri::command]
 pub fn save_avatar_tags(avatar_id: String, tags: Vec<String>) -> Result<AvatarCachePayload, String> {
     AvatarCache::new()?.update_avatar_tags(&avatar_id, tags)
 }

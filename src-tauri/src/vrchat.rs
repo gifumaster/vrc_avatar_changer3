@@ -44,7 +44,8 @@ struct VerifyTwoFactorResponse {
 }
 
 #[derive(Debug, Deserialize)]
-struct AvatarListItem {
+struct ApiAvatar {
+    tags: Option<Vec<String>>,
     id: String,
     name: String,
     description: Option<String>,
@@ -54,15 +55,29 @@ struct AvatarListItem {
     updated_at: Option<String>,
 }
 
-#[derive(Debug, Deserialize)]
-struct AvatarDetailResponse {
-    id: String,
-    name: String,
-    description: Option<String>,
-    #[serde(rename = "thumbnailImageUrl")]
-    thumbnail_image_url: Option<String>,
-    #[serde(rename = "updated_at")]
-    updated_at: Option<String>,
+impl From<ApiAvatar> for AvatarSummary {
+    fn from(avatar: ApiAvatar) -> Self {
+        let vrchat_tags = avatar.tags.map(|tags| {
+            let mut seen = HashSet::new();
+            tags.iter()
+                .filter_map(|tag| tag.strip_prefix("author_tag_"))
+                .map(str::trim)
+                .filter(|tag| !tag.is_empty() && seen.insert(tag.to_lowercase()))
+                .map(str::to_owned)
+                .collect()
+        });
+        Self {
+            id: avatar.id,
+            name: avatar.name,
+            description: avatar.description.unwrap_or_default(),
+            thumbnail_url: avatar.thumbnail_image_url,
+            thumbnail_path: None,
+            thumbnail_version: None,
+            tags: Vec::new(),
+            vrchat_tags,
+            updated_at: avatar.updated_at,
+        }
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -309,20 +324,11 @@ impl VrchatClient {
         }
 
         let avatar = response
-            .json::<AvatarDetailResponse>()
+            .json::<ApiAvatar>()
             .await
             .map_err(|error| error.to_string())?;
 
-        Ok(AvatarSummary {
-            id: avatar.id,
-            name: avatar.name,
-            description: avatar.description.unwrap_or_default(),
-            thumbnail_url: avatar.thumbnail_image_url,
-            thumbnail_path: None,
-            thumbnail_version: None,
-            tags: Vec::new(),
-            updated_at: avatar.updated_at,
-        })
+        Ok(avatar.into())
     }
 
     pub async fn select_avatar(&self, auth_token: &str, avatar_id: &str) -> Result<(), String> {
@@ -487,24 +493,12 @@ impl VrchatClient {
         let total = parse_total_count_header(response.headers());
 
         let chunk = response
-            .json::<Vec<AvatarListItem>>()
+            .json::<Vec<ApiAvatar>>()
             .await
             .map_err(|error| error.to_string())?;
 
         Ok(AvatarPage {
-            avatars: chunk
-                .into_iter()
-                .map(|avatar| AvatarSummary {
-                    id: avatar.id,
-                    name: avatar.name,
-                    description: avatar.description.unwrap_or_default(),
-                    thumbnail_url: avatar.thumbnail_image_url,
-                    thumbnail_path: None,
-                    thumbnail_version: None,
-                    tags: Vec::new(),
-                    updated_at: avatar.updated_at,
-                })
-                .collect(),
+            avatars: chunk.into_iter().map(AvatarSummary::from).collect(),
             total,
         })
     }
@@ -595,12 +589,25 @@ mod tests {
     use reqwest::header::{HeaderValue, SET_COOKIE};
     use serde_json::json;
 
+    #[test]
+    fn reads_only_author_tags_and_never_writes_local_tags() {
+        let raw: ApiAvatar = serde_json::from_value(json!({
+            "id": "a", "name": "test", "description": "Tags: ignored",
+            "tags": ["author_tag_street", "author_tag_ロングヘア", "author_tag_black_jacket",
+                     "author_tag_winter", "author_tag_Street", "author_tag_", "system_test", "content_horror"]
+        })).unwrap();
+        let avatar = AvatarSummary::from(raw);
+        assert_eq!(avatar.vrchat_tags.unwrap(), ["street", "ロングヘア", "black_jacket", "winter"]);
+        assert!(avatar.tags.is_empty());
+    }
+
     fn page(range: std::ops::Range<usize>, total: Option<usize>) -> AvatarPage {
         let avatars = range.map(|id| AvatarSummary {
             id: id.to_string(),
             name: "same name".into(),
             description: String::new(),
             tags: vec![],
+            vrchat_tags: None,
             updated_at: None,
             thumbnail_url: None,
             thumbnail_path: None,

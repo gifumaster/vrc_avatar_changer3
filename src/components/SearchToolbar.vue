@@ -37,13 +37,29 @@
         placeholder="Search avatars…" @input="handleInput">
     </label>
   </header>
-  <details v-if="authenticated && showTags && multiTags.length" class="library-tags">
-    <summary>Tags {{ activeMultiTags.length ? '(' + activeMultiTags.length + ')' : '' }}</summary>
+  <details v-if="authenticated && showTags" class="library-tags">
+    <summary>Tags
+      <span v-if="tagSource !== 'all'"> · {{ TAG_SOURCES[tagSource] }}</span>
+      <span v-if="untagged"> · 未設定</span>
+      <span v-else-if="activeMultiTags.length"> ({{ activeMultiTags.length }})</span>
+    </summary>
     <div v-if="showTags" class="filter-stack">
       <div class="filter-group">
         <div class="filter-group-header">
-          <span class="filter-label">Match</span>
-          <div class="mode-toggle">
+          <div class="source-controls">
+            <div class="tag-sources" role="group" aria-label="タグの取得元">
+              <button v-for="(label, source) in TAG_SOURCES" :key="source" type="button"
+                :aria-pressed="tagSource === source" @click="emit('set-source', source)">
+                {{ label }}
+              </button>
+            </div>
+            <button type="button" class="chip" :class="{ 'chip-active': untagged }"
+              :aria-pressed="untagged" @click="emit('toggle-untagged')">
+              <span v-if="untagged" aria-hidden="true">✓ </span>未設定
+            </button>
+          </div>
+          <div v-if="!untagged && multiTags.length" class="mode-toggle">
+            <span class="filter-label">Match</span>
             <button
               class="chip chip-small"
               :class="{ 'chip-active': multiTagMode === 'all' }"
@@ -75,7 +91,10 @@
             <span v-if="activeMultiTags.includes(tag)" aria-hidden="true">✓ </span>{{ tag }}
           </button>
         </div>
-        <p v-else class="muted">No multi tags available</p>
+        <span v-else class="tag-status">この取得元にはタグがありません。</span>
+        <span v-if="unknownCount && (untagged || tagSource === 'vrchat')" class="tag-status">
+          VRChat タグ未取得の {{ unknownCount }} 件は「未設定」に含めません。Fetch all で取得できます。
+        </span>
       </div>
     </div>
   </details>
@@ -85,7 +104,7 @@
 import UiIcon from "./UiIcon.vue";
 import { ref } from "vue";
 
-import type { MultiTagMode } from "@/lib/tags";
+import { TAG_SOURCES, type MultiTagMode, type TagSource } from "@/lib/tags";
 
 defineProps<{
   favorites: boolean;
@@ -95,6 +114,9 @@ defineProps<{
   savedSearchTerms: string[];
   activeSearchTerms: string[];
   showTags: boolean;
+  tagSource: TagSource;
+  untagged: boolean;
+  unknownCount: number;
   multiTags: string[];
   activeMultiTags: string[];
   multiTagMode: MultiTagMode;
@@ -102,6 +124,8 @@ defineProps<{
 
 const emit = defineEmits<{
   settings: [];
+  "set-source": [source: TagSource];
+  "toggle-untagged": [];
   "update:favorites": [value: boolean];
   "update:query": [value: string];
   "add-search-term": [term: string];

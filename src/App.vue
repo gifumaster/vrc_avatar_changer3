@@ -14,8 +14,7 @@
         <span>{{ toastMessage }}</span>
       </div>
     </div>
-    <main class="layout" :inert="importOpen || fetchConfirmOpen || eyeHeightDialogOpen || !!selectedAvatar">
-      <TagImportDialog v-if="importOpen" :avatars="avatars" @close="importOpen = false" @saved="finishImport" />
+    <main class="layout" :inert="fetchConfirmOpen || eyeHeightDialogOpen || !!selectedAvatar">
       <section class="panel-wide main-shell">
         <SearchToolbar
           :authenticated="showAvatarBrowser"
@@ -26,6 +25,11 @@
           :saved-search-terms="savedSearchTerms"
           :active-search-terms="activeSearchTerms"
           :show-tags="uiSettings.tagsEnabled"
+          :tag-source="tagSource"
+          :untagged="untagged"
+          :unknown-count="unknownCount"
+          @set-source="setTagSource"
+          @toggle-untagged="toggleUntagged"
           :multi-tags="availableMultiTags"
           :active-multi-tags="activeMultiTags"
           :multi-tag-mode="multiTagMode"
@@ -106,10 +110,6 @@
             <span>{{ favoriteAvatarCount }} / {{ MAX_FAVORITE_AVATAR_COUNT }}</span>
           </div>
           <SettingsCard :switch-settings="switchSettings" :ui="uiSettings" @save="handleSaveSettings" />
-          <button v-if="showAvatarBrowser && uiSettings.tagsEnabled" class="ghost-button"
-            :disabled="isFetching || savingTags || !avatars.length" @click="importOpen = true">
-            Import tags from Description…
-          </button>
         </section>
         <footer class="settings-footer">
           <p v-if="settingsMessage" role="alert" class="error-text">{{ settingsMessage }}</p>
@@ -135,7 +135,6 @@ import EyeHeightDialog from "@/components/EyeHeightDialog.vue";
 import LoginCard from "@/components/LoginCard.vue";
 import SearchToolbar from "@/components/SearchToolbar.vue";
 import SettingsCard from "@/components/SettingsCard.vue";
-import TagImportDialog from "@/components/TagImportDialog.vue";
 import {
   cacheAvatarThumbnails,
   clearSavedSession,
@@ -151,7 +150,7 @@ import {
   verifySession,
 } from "@/lib/commands";
 import type { AvatarCachePayload, AvatarSummary } from "@/lib/commands";
-import { type MultiTagMode, splitTags } from "@/lib/tags";
+import { type MultiTagMode, type TagSource, splitTags, withSyncedTags } from "@/lib/tags";
 import type { AvatarSwitchState, CacheState, SessionState, UiSettings } from "@/types";
 
 const avatars = ref<AvatarSummary[]>([]);
@@ -160,10 +159,11 @@ const searchQuery = ref("");
 const savedSearchTerms = ref<string[]>([]);
 const activeSearchTerms = ref<string[]>([]);
 const activeMultiTags = ref<string[]>([]);
+const tagSource = ref<TagSource>("all");
+const untagged = ref(false);
 const multiTagMode = ref<MultiTagMode>("all");
 const sidebarOpen = ref(false);
 const savingTags = ref(false);
-const importOpen = ref(false);
 const savingSettings = ref(false);
 const selectedAvatarId = ref<string | null>(null);
 const fetchConfirmOpen = ref(false);
@@ -219,6 +219,7 @@ function createSignedOutSession(): SessionState {
 }
 
 function resetAvatarState() {
+  resetTagFilters();
   avatars.value = [];
   cacheState.value = {
     itemCount: 0,
@@ -274,13 +275,17 @@ async function signOutExpiredSession() {
   }
 }
 
+const library = computed(() => withSyncedTags(avatars.value, tagSource.value));
+const unknownCount = computed(() => library.value.filter(avatar => !avatar.tagsKnown).length);
+
 const filteredAvatars = computed(() => {
   const matchesSearch = createAvatarSearch(searchQuery.value, activeSearchTerms.value);
-  return avatars.value
+  return library.value
     .filter((avatar) => {
       if (favoritesOnly.value && !favoriteAvatarIdSet.value.has(avatar.id)) return false;
       if (!matchesSearch(avatar)) return false;
-      const filterTags = getFilterTags(avatar.tags);
+      if (untagged.value) return avatar.tagsKnown && avatar.tags.length === 0;
+      const filterTags = avatar.tags;
       const matchesMulti =
         activeMultiTags.value.length === 0 ||
         (multiTagMode.value === "all"
@@ -294,7 +299,7 @@ const favoriteAvatarIdSet = computed(() => new Set(favoriteAvatarIds.value));
 const favoriteAvatarCount = computed(() => favoriteAvatarIds.value.length);
 
 const availableMultiTags = computed(() => {
-  return [...new Set([...avatars.value.flatMap((avatar) => getFilterTags(avatar.tags)), ...activeMultiTags.value])].sort(
+  return [...new Set([...library.value.flatMap((avatar) => avatar.tags), ...activeMultiTags.value])].sort(
     (left, right) => left.localeCompare(right),
   );
 });
@@ -312,11 +317,6 @@ const selectedAvatar = computed(() => {
 
   return avatars.value.find((avatar) => avatar.id === selectedAvatarId.value) ?? null;
 });
-
-function getFilterTags(tags: string[]) {
-  const { seasonTag, multiTags } = splitTags(tags);
-  return seasonTag ? [seasonTag, ...multiTags] : multiTags;
-}
 
 const fetchStatusText = computed(() => {
   if (fetchMode.value === "latest") {
@@ -542,7 +542,7 @@ watch(
   (nextUiSettings) => {
     window.localStorage.setItem(UI_SETTINGS_STORAGE_KEY, JSON.stringify(nextUiSettings));
     if (!nextUiSettings.tagsEnabled) {
-      activeMultiTags.value = [];
+      resetTagFilters();
     }
   },
   { deep: true },
@@ -629,12 +629,6 @@ function handleRandomAvatar() {
   selectedAvatarId.value = filteredAvatars.value[randomIndex]?.id ?? null;
 }
 
-function finishImport(payload: AvatarCachePayload, count: number) {
-  applyAvatarPayload(payload);
-  importOpen.value = false;
-  showToast(`${count} 件のアバターにタグを追加しました。`, "success");
-}
-
 async function handleSaveTags(payload: { avatarId: string; tags: string[] }) {
   if (savingTags.value) return;
   savingTags.value = true;
@@ -674,7 +668,26 @@ async function handleRemoveAvatar(avatarId: string) {
   }
 }
 
+function resetTagFilters() {
+  tagSource.value = "all";
+  untagged.value = false;
+  activeMultiTags.value = [];
+}
+
+function setTagSource(source: TagSource) {
+  if (tagSource.value === source) return;
+  tagSource.value = source;
+  const available = new Set(library.value.flatMap(avatar => avatar.tags));
+  activeMultiTags.value = activeMultiTags.value.filter(tag => available.has(tag));
+}
+
+function toggleUntagged() {
+  activeMultiTags.value = [];
+  untagged.value = !untagged.value;
+}
+
 function handleToggleMultiTag(tag: string) {
+  untagged.value = false;
   activeMultiTags.value = activeMultiTags.value.includes(tag)
     ? activeMultiTags.value.filter((item) => item !== tag)
     : [...activeMultiTags.value, tag];

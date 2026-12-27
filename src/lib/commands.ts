@@ -29,6 +29,7 @@ export type AvatarSummary = {
   thumbnailPath: string | null;
   thumbnailVersion: number | null;
   tags: string[];
+  vrchatTags?: string[] | null;
   updatedAt: string | null;
 };
 
@@ -87,10 +88,6 @@ export async function submitTwoFactor(
 
 export async function loadCachedAvatarList(): Promise<AvatarCachePayload> {
   return invoke<AvatarCachePayload>("load_cached_avatar_list");
-}
-
-export function importAvatarTags(updates: (Pick<AvatarSummary, "id" | "description" | "tags"> & { additions: string[] })[]) {
-  return invoke<AvatarCachePayload>("import_avatar_tags", { updates });
 }
 
 export async function saveAvatarTags(avatarId: string, tags: string[]): Promise<AvatarCachePayload> {
