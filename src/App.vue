@@ -139,6 +139,7 @@ import {
   cacheAvatarThumbnails,
   clearSavedSession,
   loadCachedAvatarList,
+  pollAvatarInbox,
   loadSwitchSettings,
   refreshLatestAvatarPage,
   refreshAvatarList,
@@ -457,6 +458,7 @@ async function refreshSession() {
   }
 
   await loadCachedAvatarsForSession();
+  void checkInbox();
 }
 
 function markPendingTwoFactor() {
@@ -467,7 +469,27 @@ function markPendingTwoFactor() {
   };
 }
 
+let inboxTimer: number | undefined;
+let pollingInbox = false;
+
+async function checkInbox() {
+  const session = sessionState.value;
+  if (pollingInbox || !showAvatarBrowser.value || !session.username || isFetching.value || savingTags.value) return;
+  pollingInbox = true;
+  try {
+    const result = await pollAvatarInbox(session.username);
+    if (!result || sessionState.value !== session || result.ownerUsername !== session.username) return;
+    applyAvatarPayload(result);
+    showToast("Avatar Thumbnail Studio からアバター情報を更新しました。", "success");
+  } catch {
+    // The native queue retains the notice and schedules the next attempt.
+  } finally {
+    pollingInbox = false;
+  }
+}
+
 onMounted(() => {
+  inboxTimer = window.setInterval(checkInbox, 10000);
   void listen<{ phase: "avatars" | "thumbnails"; fetched: number; total: number | null }>("avatar-fetch-progress", (event) => {
     fetchProgress.value = event.payload;
     if (
@@ -519,6 +541,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  window.clearInterval(inboxTimer);
   clearToast();
   if (!unlistenFetchProgress) {
     return;

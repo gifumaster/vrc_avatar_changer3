@@ -158,3 +158,7 @@ export async function verifySession(): Promise<SessionState> {
 export async function openExternalUrl(url: string): Promise<void> {
   return invoke("open_external_url", { url });
 }
+
+export function pollAvatarInbox(username: string) {
+  return invoke<AvatarCachePayload | null>("poll_avatar_inbox", { username });
+}

@@ -1,5 +1,6 @@
 mod auth;
 mod cache;
+mod inbox;
 mod commands;
 mod models;
 mod osc;
@@ -67,6 +68,7 @@ pub fn run() {
             commands::save_avatar_tags,
             commands::remove_cached_avatar,
             commands::verify_session,
+            inbox::poll_avatar_inbox,
             commands::refresh_avatar_list,
             commands::refresh_latest_avatar_page,
             commands::cache_avatar_thumbnails,

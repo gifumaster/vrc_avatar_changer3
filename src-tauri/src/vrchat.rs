@@ -45,6 +45,8 @@ struct VerifyTwoFactorResponse {
 
 #[derive(Debug, Deserialize)]
 struct ApiAvatar {
+    #[serde(rename = "authorId")]
+    author_id: Option<String>,
     tags: Option<Vec<String>>,
     id: String,
     name: String,
@@ -53,6 +55,26 @@ struct ApiAvatar {
     thumbnail_image_url: Option<String>,
     #[serde(rename = "updated_at")]
     updated_at: Option<String>,
+}
+
+impl ApiAvatar {
+    fn checked(self, id: &str, owner: Option<&str>) -> Result<AvatarSummary, String> {
+        if self.id != id || (owner.is_some() && self.author_id.as_deref() != owner) {
+            return Err("Avatar identity mismatch".into());
+        }
+        Ok(self.into())
+    }
+}
+
+#[test]
+fn checks_inbox_avatar_and_owner_from_api() {
+    let avatar = || serde_json::from_str::<ApiAvatar>(r#"{"id":"a","name":"test","authorId":"me"}"#).unwrap();
+    assert!(avatar().checked("a", Some("me")).is_ok());
+    assert!(avatar().checked("b", Some("me")).is_err());
+    assert!(avatar().checked("a", Some("other")).is_err());
+    let mut missing = avatar();
+    missing.author_id = None;
+    assert!(missing.checked("a", Some("me")).is_err());
 }
 
 impl From<ApiAvatar> for AvatarSummary {
@@ -298,10 +320,29 @@ impl VrchatClient {
         Ok(self.get_own_avatars_page(auth_token, limit, 0, "_updated_at").await?.avatars)
     }
 
+    pub async fn current_author(&self, token: &str) -> Result<String, String> {
+        #[derive(Deserialize)]
+        struct Identity { id: String }
+        let user = self.client.get(format!("{API_BASE}/auth/user"))
+            .header(USER_AGENT, APP_USER_AGENT)
+            .header(COOKIE, format!("auth={token}"))
+            .send().await.and_then(|r| r.error_for_status())
+            .map_err(|_| "Could not verify VRChat account")?
+            .json::<Identity>().await.map_err(|_| "Missing VRChat account ID")?;
+        Ok(user.id)
+    }
+
     pub async fn get_avatar(
+        &self, auth_token: &str, avatar_id: &str,
+    ) -> Result<AvatarSummary, String> {
+        self.get_checked_avatar(auth_token, avatar_id, None).await
+    }
+
+    pub async fn get_checked_avatar(
         &self,
         auth_token: &str,
         avatar_id: &str,
+        owner: Option<&str>,
     ) -> Result<AvatarSummary, String> {
         let response = self
             .client
@@ -328,7 +369,7 @@ impl VrchatClient {
             .await
             .map_err(|error| error.to_string())?;
 
-        Ok(avatar.into())
+        avatar.checked(avatar_id, owner)
     }
 
     pub async fn select_avatar(&self, auth_token: &str, avatar_id: &str) -> Result<(), String> {

@@ -259,8 +259,18 @@ impl AvatarCache {
     }
 
     pub fn upsert_avatar(&self, avatar: AvatarSummary) -> Result<AvatarCachePayload, String> {
+        self.upsert_for_owner(avatar, None)
+    }
+
+    pub fn upsert_for_owner(&self, avatar: AvatarSummary, owner: Option<&str>) -> Result<AvatarCachePayload, String> {
         let _guard = CACHE_LOCK.lock().map_err(|e| e.to_string())?;
         let mut payload = self.load_locked()?;
+        if let Some(username) = owner {
+            if payload.owner_username.as_deref().is_some_and(|name| name != username) {
+                return Err("Cache owner changed".into());
+            }
+            payload.owner_username = Some(username.to_owned());
+        }
         let next_avatar = merge_cached_avatar(avatar, Some(&payload.avatars));
 
         if let Some(existing_avatar) = payload
@@ -285,7 +295,7 @@ impl AvatarCache {
         fs::rename(temporary, &self.cache_file).map_err(|error| error.to_string())
     }
 
-    async fn download_thumbnail(
+    pub(crate) async fn download_thumbnail(
         &self,
         client: &Client,
         auth_token: &str,
@@ -311,6 +321,9 @@ impl AvatarCache {
             .map(content_type_to_extension)
             .unwrap_or("jpg");
         let bytes = response.bytes().await.map_err(|error| error.to_string())?;
+        if bytes.is_empty() {
+            return Err("Empty thumbnail".into());
+        }
         let path = self.thumbnail_dir.join(format!("{avatar_id}.{extension}"));
 
         fs::write(&path, bytes).map_err(|error| error.to_string())?;
